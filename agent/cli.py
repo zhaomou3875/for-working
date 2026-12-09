@@ -92,6 +92,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Vulnerability mode only: keep repaired sources on disk instead of restoring the vulnerable baseline",
     )
+    parser.add_argument(
+        "--no-templates",
+        action="store_true",
+        help="Vulnerability mode only: disable CWE template retrieval for a bare-prompt ablation run",
+    )
+    parser.add_argument(
+        "--run-label",
+        default=None,
+        help="Vulnerability mode only: suffix for report/dashboard filenames (e.g. baseline)",
+    )
     return parser
 
 

@@ -87,6 +87,7 @@ def discover_java_classes(
     project_dir: Path,
     class_filter: str | None = None,
     skip_non_testable: bool = True,
+    exclude_package_prefixes: tuple[str, ...] = (),
 ) -> list[JavaClassContext]:
     """扫描 src/main/java，提取类源码、Spring 分层角色及同包/显式/通配符 import 依赖。"""
     main_src_root = project_dir / "src" / "main" / "java"
@@ -105,6 +106,8 @@ def discover_java_classes(
         cls_match = PUBLIC_CLASS_RE.search(source_code)
         class_name = cls_match.group(1) if cls_match else java_file.stem
         fqcn = f"{package_name}.{class_name}" if package_name else class_name
+        if exclude_package_prefixes and any(fqcn.startswith(prefix) for prefix in exclude_package_prefixes):
+            continue
         imports = IMPORT_RE.findall(source_code)
         role = classify_spring_role(source_code, package_name)
         fqcn_to_source[fqcn] = source_code

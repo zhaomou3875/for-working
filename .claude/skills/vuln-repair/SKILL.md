@@ -1,0 +1,75 @@
+---
+name: vuln-repair
+description: Repair Java/Spring Boot SAST vulnerabilities with a deterministic closed loop (alert parsing → CWE template retrieval → guarded patch → compile + business regression + SAST rescan + PoC verification). Use when asked to fix a security finding, run the OWASP Java repair benchmark, or extend the vulnerability repair pipeline in this repository.
+---
+
+# Vulnerability Repair Workflow
+
+Use this skill when a Java/Spring Boot SAST finding must be repaired and verified, or when the OWASP repair benchmark in this repository needs to be run or extended.
+
+## Core principle
+
+A repair is accepted only when **all four deterministic gates pass**:
+
+1. `mvn test-compile` succeeds.
+2. The existing business regression tests pass.
+3. The target CWE rule is cleared by the SAST rescan.
+4. The PoC attack tests pass (the attack is blocked).
+
+A patch that only silences the scanner is a failure. Never delete public methods, return fake constants, or weaken tests to make a gate pass.
+
+## Run the built-in benchmark
+
+Offline demo (no API key required):
+
+```powershell
+python -m agent.cli --mode vuln --mock
+```
+
+Run one sample:
+
+```powershell
+python -m agent.cli --mode vuln --mock --sample SQLI-01
+```
+
+Real model run (OpenAI-compatible endpoint):
+
+```powershell
+$env:OPENAI_API_KEY="your-api-key"
+$env:OPENAI_BASE_URL="https://api.deepseek.com/v1"
+$env:LLM_MODEL="deepseek-chat"
+python -m agent.cli --mode vuln --max-retries 3
+```
+
+Outputs:
+
+- `reports/vuln_eval_report.json` — machine-readable metrics and per-attempt traces
+- `reports/vuln_eval_report.md` — human-readable evaluation report
+- `reports/dashboard.html` — zero-dependency single-page dashboard
+
+## Workflow for a new finding
+
+1. Add a sample to `agent/vuln/data/owasp_java_samples.json` with `sample_id`, `cwe`, `severity`, `source_file`, `fqcn`, `alert`, `business_test`, `security_test`, and `is_false_positive`.
+2. Add the vulnerable source under `target-java-app/src/main/java/...` and copy it to `agent/vuln/fixtures/baseline/...` (the baseline makes every run repeatable).
+3. Add a business regression test (`*BusinessTest`) that passes on both vulnerable and fixed code.
+4. Add a PoC attack test (`*SecurityTest`) tagged `@Tag("security-poc")` that fails on vulnerable code and passes after the fix. The tag keeps it out of the default `mvn test` suite.
+5. Add or extend the CWE entry in `templates/cwe_rules.json` (recommended APIs, anti-patterns, business invariants, security checks).
+6. If using `--mock`, add `agent/vuln/fixtures/mock/<sample_id>/attempt-N.java` fixtures. A false-positive sample returns `NO_ACTION_NEEDED`.
+7. Run the benchmark and inspect the report and dashboard.
+
+## Non-negotiable guardrails
+
+- Public/protected method signatures must be preserved.
+- Business tests must remain green after the repair.
+- The target CWE must be absent from the rescan output.
+- PoC tests must pass after the repair.
+- A false-positive sample must be left unchanged and return `NO_ACTION_NEEDED`.
+
+## Key files
+
+- `agent/vuln/orchestrator.py` — five-stage repair loop and rollback
+- `agent/vuln/security_scanner.py` — lightweight SAST rescan rules
+- `agent/vuln/patch_guard.py` — destructive-patch guard
+- `agent/vuln/rule_templates.py` — CWE template retrieval
+- `agent/vuln/reporter.py` — metrics aggregation
+- `agent/vuln/dashboard.py` — static dashboard renderer

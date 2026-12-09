@@ -80,6 +80,7 @@ class VulnRepairOrchestrator:
         baseline_dir: Path | None = None,
         restore_after_run: bool = True,
         diff_line_threshold: int = 80,
+        use_templates: bool = True,
         llm_client: LLMClient | None = None,
     ) -> None:
         self.config = config
@@ -93,6 +94,7 @@ class VulnRepairOrchestrator:
         self.baseline_dir = baseline_dir or DEFAULT_BASELINE_DIR
         self.restore_after_run = restore_after_run
         self.diff_line_threshold = diff_line_threshold
+        self.use_templates = use_templates
         self.templates = load_templates(self.templates_path)
         self.scanner = SecurityScanner()
         if llm_client is not None:
@@ -134,7 +136,7 @@ class VulnRepairOrchestrator:
         source_path = self.project_dir / sample.source_file
         original_source = source_path.read_text(encoding="utf-8")
         alert = sample.alert
-        template = retrieve_template(self.templates, sample.cwe)
+        template = retrieve_template(self.templates, sample.cwe) if self.use_templates else None
         prompt = build_initial_prompt(sample, alert, template, original_source)
 
         traces: list[RepairAttemptTrace] = []
@@ -170,10 +172,11 @@ class VulnRepairOrchestrator:
                 break
 
             candidate_code = llm_resp.code.strip()
+            is_no_action = candidate_code.upper().startswith("NO_ACTION_NEEDED")
             cost = _compute_cost_usd(self.config, llm_resp.prompt_tokens, llm_resp.completion_tokens)
 
             if sample.is_false_positive:
-                if candidate_code == "NO_ACTION_NEEDED":
+                if is_no_action:
                     traces.append(
                         RepairAttemptTrace(
                             attempt=attempt,
@@ -216,7 +219,7 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
-            if candidate_code == "NO_ACTION_NEEDED":
+            if is_no_action:
                 feedback = (
                     "This is a confirmed real vulnerability, not a false positive. "
                     "You must return the complete repaired Java source file."

@@ -30,6 +30,8 @@ class AgentConfig:
     # 默认参考单价（美元 / 百万 Token），用于在报告中估算成本
     input_price_per_1m_usd: float = 0.15
     output_price_per_1m_usd: float = 0.60
+    # 单测生成模式默认跳过独立维护的安全靶场包，避免两套流水线互相覆盖测试
+    exclude_package_prefixes: tuple[str, ...] = ("com.example.security",)
 
     @classmethod
     def from_env(cls, project_dir: Path, **overrides: object) -> "AgentConfig":

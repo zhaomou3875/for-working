@@ -1,8 +1,53 @@
-# Java & Spring Boot Verify Agent — 面向 AI 生成单测的确定性验证闭环系统
+# Java & Spring Boot Verify Agent — 单测生成与漏洞修复的确定性验证闭环系统
 
-本项目实现了一个 **Python 调度 + Java / Spring Boot / Maven 确定性沙箱验证** 的闭环系统，专门用来解决“如何保证 AI 生成的单元测试在编译、分层规范、语义断言和防作弊上真正可靠”的问题。
+本项目实现了一个 **Python 调度 + Java / Spring Boot / Maven 确定性沙箱验证** 的闭环系统，包含两条流水线：面向 AI 生成单测的质量验证（`test` 模式），以及面向 SAST 漏洞的自动修复与复扫验证（`vuln` 模式）。
 
-## 核心能力（原生支持 Spring Boot 3）
+## 漏洞修复与复扫验证（`vuln` 模式）
+
+面向安全研发场景的完整修复 Agent：**告警解析 → 误报判别 → CWE 分级模板检索 → 补丁生成 → 编译 + 业务回归 + SAST 复扫 + PoC 攻击验证**。
+
+```
+SAST Alert (CWE / file / line / rule)
+       │
+       ▼
+[1. 告警解析与上下文定位] → [2. 误报判别：NO_ACTION_NEEDED 或确认漏洞]
+       │
+       ▼
+[3. CWE 分级模板检索] → [4. LLM 生成完整修复补丁]
+       │
+       ▼
+[5. 四重确定性门禁] 编译 → 业务回归 → SAST 复扫 → PoC 攻击验证
+       │            （任一门禁失败：精确反馈回喂，最多 K 轮自修复）
+       ▼
+[6. 评测报告 + 单页数据看板]
+```
+
+- **正负样本对照库**：`agent/vuln/data/owasp_java_samples.json` 内置 5 个真漏洞（SQL 注入、路径遍历、SSRF、SpEL 注入、硬编码凭证）+ 2 个扫描器误报负样本。
+- **双重防假修复门禁**：修复不仅要求“SAST 不报警”，还必须让原有 JUnit 业务测试全绿、PoC 攻击测试从“可攻破”变为“被拦截”。
+- **CWE 分级模板库**：`templates/cwe_rules.json` 按 CWE + 风险等级提供推荐安全 API、反模式约束与验证要求。
+- **评测与数据看板**：输出 Pass@1/Pass@K、误报识别率、破坏性修复率、复扫消警率与采纳率，并生成零依赖单页 `dashboard.html`。
+
+```powershell
+# 离线 Mock 演示（无需 API Key）
+python -m agent.cli --mode vuln --mock
+
+# 单样本演示
+python -m agent.cli --mode vuln --mock --sample SQLI-01
+
+# 接入真实 OpenAI 兼容模型
+$env:OPENAI_API_KEY="your-api-key"
+$env:OPENAI_BASE_URL="https://api.deepseek.com/v1"
+$env:LLM_MODEL="deepseek-chat"
+python -m agent.cli --mode vuln --max-retries 3
+
+# 消融实验：模板引导 vs 裸 Prompt，分别产出独立报告与看板
+python -m agent.cli --mode vuln --max-retries 3 --run-label template
+python -m agent.cli --mode vuln --max-retries 3 --no-templates --run-label baseline
+```
+
+评测产物：`reports/vuln_eval_report.json`、`reports/vuln_eval_report.md`、`reports/dashboard.html`。
+
+## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 
 ```
 Spring Boot Project (pom.xml + src/main/java)
@@ -45,9 +90,14 @@ Spring Boot Project (pom.xml + src/main/java)
   - `mutation_verifier.py`：轻量级隔离变异测试验证器
   - `llm_client.py`：零依赖 OpenAI 兼容客户端 + 覆盖 5 个类的 `MockLLMClient`
   - `orchestrator.py` & `reporter.py` & `cli.py`：闭环主控、报告生成与命令行入口
+  - `vuln/`：漏洞修复子模块（告警解析、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、评测报告、数据看板）
+- `templates/cwe_rules.json`：风险修复分级模板库（CWE-89 / 22 / 918 / 94 / 798）
 - `target-java-app/`：内置 **Spring Boot 3.3.5 + Java 17 + Validation + Mockito + MockMvc + JaCoCo 0.8.12** 靶场工程
   - 领域层：`OrderPricingService`、`RetryPolicyEvaluator`、`UserAccountManager`
   - Spring Boot 分层：`BillingApplication`、`OrderController`（`@RestController`）、`OrderApplicationService`（`@Service`）、`OrderRepository`（接口）、`CreateOrderRequest`/`OrderResponse`（DTO）
+  - 安全靶场：`com.example.security` 下 5 个 OWASP 漏洞样本 + 2 个误报负样本，每个样本配业务回归测试与带 `security-poc` 标签的 PoC 攻击测试
+- `.claude/skills/vuln-repair/SKILL.md`：可复用的漏洞修复 Agent Skill 规范
+- `.github/workflows/security-verify.yml`：构建、业务回归与漏洞修复基准的 CI 流水线
 - `tests/`：Python 核心模块单元测试
 
 ## 快速运行

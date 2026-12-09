@@ -91,7 +91,11 @@ class VerificationOrchestrator:
 
     def run(self, class_filter: str | None = None) -> tuple[list[FileEvalResult], CoverageStats, CoverageStats]:
         """遍历发现的 Java 类，对比执行前后的项目整体覆盖率提升。"""
-        contexts = discover_java_classes(self.config.project_dir, class_filter=class_filter)
+        contexts = discover_java_classes(
+            self.config.project_dir,
+            class_filter=class_filter,
+            exclude_package_prefixes=self.config.exclude_package_prefixes,
+        )
         if not contexts:
             raise ValueError(f"No Java classes matched filter `{class_filter}` in {self.config.project_dir}")
 

@@ -64,11 +64,12 @@ def write_vuln_reports(
     results: list[VulnEvalResult],
     model_name: str,
     use_mock: bool,
+    report_stem: str = "vuln_eval_report",
 ) -> tuple[Path, Path]:
-    """生成 vuln_eval_report.json 与 vuln_eval_report.md。"""
+    """生成评测 JSON 与 Markdown 报告；report_stem 用于区分消融实验批次。"""
     output_dir.mkdir(parents=True, exist_ok=True)
-    json_path = output_dir / "vuln_eval_report.json"
-    md_path = output_dir / "vuln_eval_report.md"
+    json_path = output_dir / f"{report_stem}.json"
+    md_path = output_dir / f"{report_stem}.md"
     summary = build_summary(results)
 
     payload = {

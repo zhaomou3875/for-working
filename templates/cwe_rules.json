@@ -1,0 +1,134 @@
+{
+  "version": "1.0",
+  "description": "风险修复分级模板库：按 CWE 与风险等级检索安全修复范式、反模式约束与验证要求。",
+  "templates": [
+    {
+      "cwe": "CWE-89",
+      "severity": "Critical",
+      "title": "SQL Injection",
+      "root_cause": "User-controlled input is concatenated into a SQL statement, changing the query structure.",
+      "recommended_apis": [
+        "java.sql.PreparedStatement with '?' placeholders and typed setString/setInt parameters",
+        "Spring JdbcTemplate query methods with argument arrays",
+        "Column/table whitelisting for unavoidable dynamic identifiers"
+      ],
+      "anti_patterns": [
+        "String concatenation into SELECT/INSERT/UPDATE/DELETE",
+        "Escaping quotes or replacing keywords as the only defense",
+        "Blacklisting payload fragments such as ' OR '1'='1"
+      ],
+      "repair_strategy": "Replace Statement.executeQuery(concatenatedSql) with PreparedStatement + parameter binding. Keep the same result mapping and business semantics.",
+      "business_invariants": [
+        "Exact-match lookup still returns the same rows for legitimate usernames",
+        "Unknown usernames still return an empty result"
+      ],
+      "security_checks": [
+        "PoC payload \"' OR '1'='1\" must return no rows",
+        "Union-based payload must not expose other rows",
+        "Rescan must find no concatenated SQL sink"
+      ]
+    },
+    {
+      "cwe": "CWE-22",
+      "severity": "High",
+      "title": "Path Traversal",
+      "root_cause": "A user-controlled file name is resolved against a base directory without canonicalization and prefix validation.",
+      "recommended_apis": [
+        "Path base = baseDir.toAbsolutePath().normalize()",
+        "Path candidate = base.resolve(fileName).normalize()",
+        "candidate.startsWith(base) check before Files.readString/readAllBytes"
+      ],
+      "anti_patterns": [
+        "String replacement of ../ as the only defense",
+        "Trusting fileName from request parameters",
+        "Using canonical path string prefixes without separator awareness"
+      ],
+      "repair_strategy": "Normalize both base and candidate paths and reject any candidate outside the base directory before file access.",
+      "business_invariants": [
+        "Reading an existing file inside the base directory still works",
+        "Error behavior for missing files remains an IOException"
+      ],
+      "security_checks": [
+        "Payload ../secret.txt must throw SecurityException",
+        "Payload ../../secret.txt must throw SecurityException",
+        "Rescan must find no unguarded Files.readString sink"
+      ]
+    },
+    {
+      "cwe": "CWE-918",
+      "severity": "High",
+      "title": "Server-Side Request Forgery",
+      "root_cause": "A user-controlled URL is accepted without restricting scheme, host or resolved IP ranges.",
+      "recommended_apis": [
+        "Scheme allowlist: http/https only",
+        "InetAddress.getByName(host) plus isLoopbackAddress/isSiteLocalAddress/isLinkLocalAddress/isAnyLocalAddress checks",
+        "Explicit host allowlist for outbound integrations"
+      ],
+      "anti_patterns": [
+        "Blocking only the literal string 'localhost'",
+        "Validating the raw URL string with startsWith",
+        "Allowing file:, ftp: or gopher: schemes"
+      ],
+      "repair_strategy": "Parse the URI, allow only http/https, resolve the host and reject loopback, site-local, link-local and wildcard addresses before any request is made.",
+      "business_invariants": [
+        "Public http/https targets are still accepted",
+        "The returned URI preserves host and scheme"
+      ],
+      "security_checks": [
+        "http://127.0.0.1 must be rejected",
+        "http://169.254.169.254 must be rejected",
+        "file:///etc/passwd must be rejected"
+      ]
+    },
+    {
+      "cwe": "CWE-94",
+      "severity": "Critical",
+      "title": "Code Injection / SpEL Injection",
+      "root_cause": "User-controlled expression is evaluated with a StandardEvaluationContext, enabling type references and method invocation.",
+      "recommended_apis": [
+        "SimpleEvaluationContext.forReadOnlyDataBinding().build()",
+        "Expression allowlist or fixed expression templates",
+        "Avoid evaluating user input entirely when possible"
+      ],
+      "anti_patterns": [
+        "StandardEvaluationContext with user expressions",
+        "Blacklisting words such as Runtime or exec",
+        "Disabling only one method while leaving type references enabled"
+      ],
+      "repair_strategy": "Replace StandardEvaluationContext with SimpleEvaluationContext so only data binding and safe property access are available.",
+      "business_invariants": [
+        "Arithmetic expressions such as 1 + 2 still evaluate to 3",
+        "Simple literal expressions keep working"
+      ],
+      "security_checks": [
+        "T(java.lang.String).valueOf(12345) must throw an evaluation exception",
+        "Rescan must find no StandardEvaluationContext usage"
+      ]
+    },
+    {
+      "cwe": "CWE-798",
+      "severity": "Medium",
+      "title": "Hardcoded Credentials",
+      "root_cause": "A secret is stored as a source-code literal, exposing it to every repository reader and build artifact.",
+      "recommended_apis": [
+        "Environment variable such as JWT_SECRET",
+        "Externalized configuration (application.yml / vault)",
+        "Startup validation that fails fast when the secret is missing or too short"
+      ],
+      "anti_patterns": [
+        "Keeping the literal as a fallback default",
+        "Base64-encoding the literal in the same file",
+        "Committing test secrets that match production format"
+      ],
+      "repair_strategy": "Remove the hardcoded literal and resolve the secret from environment/config with fail-fast validation. Preserve a non-blank getSecret() contract.",
+      "business_invariants": [
+        "getSecret() returns a non-blank secret of adequate length when configuration is present"
+      ],
+      "security_checks": [
+        "Source contains no hardcoded secret literal",
+        "The known production literal is never returned",
+        "Rescan finds no hardcoded credential"
+      ]
+    }
+  ]
+}

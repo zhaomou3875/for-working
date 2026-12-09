@@ -66,12 +66,43 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="OpenAI-compatible base URL (overrides OPENAI_BASE_URL env var)",
     )
+    parser.add_argument(
+        "--mode",
+        choices=["test", "vuln"],
+        default="test",
+        help="Pipeline mode: `test` for unit-test generation, `vuln` for vulnerability repair (default: test)",
+    )
+    parser.add_argument(
+        "--sample",
+        default=None,
+        help="Vulnerability mode only: run a single sample id (e.g. SQLI-01)",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="Vulnerability mode only: path to the sample manifest JSON",
+    )
+    parser.add_argument(
+        "--templates",
+        default=None,
+        help="Vulnerability mode only: path to the CWE repair template library",
+    )
+    parser.add_argument(
+        "--keep-fixes",
+        action="store_true",
+        help="Vulnerability mode only: keep repaired sources on disk instead of restoring the vulnerable baseline",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.mode == "vuln":
+        from agent.vuln.cli_runner import run_vuln_mode
+
+        return run_vuln_mode(args)
 
     config = AgentConfig.from_env(
         project_dir=args.project.resolve(),

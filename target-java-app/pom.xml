@@ -19,6 +19,7 @@
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <jacoco.version>0.8.12</jacoco.version>
+        <surefire.excluded.groups>security-poc</surefire.excluded.groups>
     </properties>
 
     <dependencies>
@@ -35,6 +36,11 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -42,6 +48,14 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- 安全 PoC 测试在漏洞未修复时应当失败，默认构建中排除；修复引擎通过 -Dsurefire.excluded.groups=none 显式启用 -->
+                    <excludedGroups>${surefire.excluded.groups}</excludedGroups>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>

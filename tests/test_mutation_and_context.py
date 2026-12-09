@@ -23,7 +23,8 @@ class MutationAndContextTests(unittest.TestCase):
         """验证跳过入口类/接口/DTO，并能通过通配符 import 关联 dto 包下的类源码。"""
         project_dir = Path(__file__).resolve().parent.parent / "target-java-app"
         contexts = discover_java_classes(project_dir)
-        by_name = {c.class_name: c for c in contexts}
+        billing_contexts = [context for context in contexts if context.fqcn.startswith("com.example.billing.")]
+        by_name = {c.class_name: c for c in billing_contexts}
 
         self.assertEqual(
             set(by_name.keys()),

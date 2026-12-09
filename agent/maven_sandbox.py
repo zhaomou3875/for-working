@@ -232,7 +232,12 @@ class MavenSandbox:
         errors = parse_javac_errors(output, project_dir=self.project_dir)
         return False, errors, output
 
-    def run_test_class(self, test_fqcn: str, target_fqcn: str) -> tuple[bool, list[TestFailureDetail], CoverageStats, str]:
+    def run_test_class(
+        self,
+        test_fqcn: str,
+        target_fqcn: str,
+        extra_args: list[str] | None = None,
+    ) -> tuple[bool, list[TestFailureDetail], CoverageStats, str]:
         """只运行指定的单个测试类，收集 Surefire 失败信息与目标类最新 JaCoCo 覆盖率。"""
         jacoco_exec = self.project_dir / "target" / "jacoco.exec"
         jacoco_xml = self.project_dir / "target" / "site" / "jacoco" / "jacoco.xml"
@@ -241,7 +246,10 @@ class MavenSandbox:
         if jacoco_xml.exists():
             jacoco_xml.unlink()
 
-        rc, output = self._run_mvn(["test", f"-Dtest={test_fqcn}", "-DfailIfNoTests=true"])
+        goals = ["test", f"-Dtest={test_fqcn}", "-DfailIfNoTests=true"]
+        if extra_args:
+            goals.extend(extra_args)
+        rc, output = self._run_mvn(goals)
         surefire_dir = self.project_dir / "target" / "surefire-reports"
         failures = parse_surefire_failures(surefire_dir, test_class_filter=test_fqcn)
         coverage = parse_jacoco_coverage(jacoco_xml, target_fqcn=target_fqcn)

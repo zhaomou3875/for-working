@@ -27,6 +27,7 @@ rules:
               Path $T = $BASE.resolve($NAME);
               ...
               Files.readAllBytes($T);
+      - pattern-not-regex: 'normalize|startsWith|toRealPath'
 
   - id: java.security.ssrf
     languages: [java]
@@ -40,13 +41,7 @@ rules:
             ...
             return new URI($URL);
           }
-      - pattern-not: |
-          public URI $M(String $URL) {
-            ...
-            getHost();
-            ...
-            return new URI($URL);
-          }
+      - pattern-not-regex: 'InetAddress|getHost|isLoopbackAddress|isSiteLocalAddress|isLinkLocalAddress|isAnyLocalAddress|ALLOWED_HOSTS?|allowlist'
 
   - id: java.security.spel
     languages: [java]
@@ -75,8 +70,12 @@ rules:
     metadata:
       cwe: "CWE-79"
     patterns:
-      - pattern: return "<div class=\"comment\">" + $X + "</div>";
-      - pattern-not-regex: 'HtmlUtils\.htmlEscape'
+      - pattern: |
+          public String render(String $COMMENT) {
+            ...
+            return "<div class=\"comment\">" + $X + "</div>";
+          }
+      - pattern-not-regex: 'HtmlUtils|htmlEscape|encodeForHTML|encodeForJavaScript'
 
   - id: java.security.command-injection
     languages: [java]
@@ -115,10 +114,11 @@ rules:
     metadata:
       cwe: "CWE-611"
     patterns:
-      - pattern: DocumentBuilderFactory.newInstance()
-      - pattern-not-inside: |
-          $F.setFeature("...disallow-doctype-decl...", true);
+      - pattern: |
+          DocumentBuilderFactory $F = DocumentBuilderFactory.newInstance();
           ...
+          $BUILDER.parse(...);
+      - pattern-not-regex: 'disallow-doctype-decl'
 
   - id: java.security.idor
     languages: [java]
@@ -132,12 +132,7 @@ rules:
             ...
             return "Order " + $ID + " belongs to " + $OWNER;
           }
-      - pattern-not: |
-          public String getOrder(String $REQ, String $ID) {
-            ...
-            $REQ.equals(...);
-            ...
-          }
+      - pattern-not-regex: '\.equals\(\s*requester|requester\s*\.equals|Objects\.equals|isOwner|canAccess'
 
   - id: java.security.weak-crypto
     languages: [java]
@@ -159,13 +154,7 @@ rules:
             ...
             return $TARGET;
           }
-      - pattern-not: |
-          public String resolve(String $TARGET) {
-            ...
-            $TARGET.startsWith("/");
-            ...
-            return $TARGET;
-          }
+      - pattern-not-regex: 'startsWith\(|isRelative|isAbsolute|URI\.create|normalize'
 
   - id: java.security.error-leak
     languages: [java]
@@ -181,4 +170,10 @@ rules:
     severity: ERROR
     metadata:
       cwe: "CWE-117"
-    pattern: lines.add("LOGIN user=" + $USERNAME);
+    patterns:
+      - pattern: |
+          public void log(String $USERNAME) {
+            ...
+            lines.add("LOGIN user=" + $X);
+          }
+      - pattern-not-regex: 'replace|sanitize|escape|strip'

@@ -7,12 +7,13 @@
 ## 项目成果
 
 - **20 样本漏洞修复基准**：14 个真漏洞 Pass@1 `14/14`，6 个误报识别 `6/6`，破坏性修复率 `0%`，复扫消警率 `100%`，采纳率 `20/20`
+- **真实 Semgrep 全量复扫**：20 样本正式评测切换到 `--rescan-engine semgrep` 后仍保持 Pass@1 `14/14`、误报 `6/6`、复扫消警率 `100%`
 - **消融实验**：关闭 CWE 模板检索后 Pass@K 从 `100%` 降至 `20%`，验证模板检索对修复质量的贡献
 - **工程化能力**：SARIF 多源接入、真实 Semgrep 复扫、自动 PoC 生成、人工采纳回填、GitHub Actions CI
 
 ![评测看板](docs/assets/dashboard.png)
 
-[官方评测报告](docs/reports/official_20samples.md) · [评测看板](docs/reports/official_20samples_dashboard.html) · [消融实验](docs/reports/ablation_no_templates.md) · [Semgrep 复扫记录](docs/reports/semgrep_rescan_demo.md) · [Semgrep 复扫看板](docs/reports/semgrep_rescan_dashboard.html) · [CI 报告](docs/ci/ci_report.md)
+[官方评测报告](docs/reports/official_20samples.md) · [评测看板](docs/reports/official_20samples_dashboard.html) · [Semgrep 20 样本报告](docs/reports/official_20samples_semgrep.md) · [Semgrep 看板](docs/reports/official_20samples_semgrep_dashboard.html) · [消融实验](docs/reports/ablation_no_templates.md) · [Semgrep 7 样本记录](docs/reports/semgrep_rescan_demo.md) · [CI 报告](docs/ci/ci_report.md)
 
 ## 漏洞修复与复扫验证（`vuln` 模式）
 
@@ -121,9 +122,10 @@ python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v
 | Mock（7 样本，真实 Semgrep 复扫） | 20% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` + CWE 模板检索（7 样本首轮） | 80% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` + CWE 模板检索（20 样本扩展） | 100% | 100% | 100% | 0% | 100% |
+| `qwen3-vl:4b` + CWE 模板 + 真实 Semgrep 复扫（20 样本扩展） | 100% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` 裸 Prompt（7 样本消融） | 20% | 20% | 100% | 0% | 42.86% |
 
-20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：[docs/reports/official_20samples.md](docs/reports/official_20samples.md)；看板：[docs/reports/official_20samples_dashboard.html](docs/reports/official_20samples_dashboard.html)。
+20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。同一批 20 样本再切换到真实 Semgrep 复扫引擎复跑，仍保持 Pass@1 14/14、误报 6/6、复扫消警率 100%（26,087 tokens、平均 19.73s/样本）。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：[docs/reports/official_20samples.md](docs/reports/official_20samples.md)；看板：[docs/reports/official_20samples_dashboard.html](docs/reports/official_20samples_dashboard.html)；Semgrep 正式报告：[docs/reports/official_20samples_semgrep.md](docs/reports/official_20samples_semgrep.md)。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 

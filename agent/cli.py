@@ -102,6 +102,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Vulnerability mode only: suffix for report/dashboard filenames (e.g. baseline)",
     )
+    parser.add_argument(
+        "--review-file",
+        type=Path,
+        default=None,
+        help="Vulnerability mode only: JSON file with human adoption decisions",
+    )
+    parser.add_argument(
+        "--sast-report",
+        type=Path,
+        default=None,
+        help="Vulnerability mode only: normalize a SARIF 2.1.0 report instead of running the benchmark",
+    )
     return parser
 
 

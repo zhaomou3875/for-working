@@ -26,6 +26,8 @@ SAST Alert (CWE / file / line / rule)
 - **双重防假修复门禁**：修复不仅要求“SAST 不报警”，还必须让原有 JUnit 业务测试全绿、PoC 攻击测试从“可攻破”变为“被拦截”。
 - **验收契约注入**：业务回归与 PoC 攻击测试源码会作为“不可修改的验收契约”进入修复 Prompt，避免模型修复方向偏离真实测试语义。
 - **CWE 分级模板库**：`templates/cwe_rules.json` 按 CWE + 风险等级提供推荐安全 API、反模式约束与验证要求。
+- **多源告警接入**：`agent/vuln/sarif_parser.py` 支持 SARIF 2.1.0，可归一化 Semgrep / CodeQL / Sonar 等扫描器的告警。
+- **根因与人工采纳**：样本/告警带结构化 `root_cause` 字段；`--review-file` 可回填真实人工采纳记录，报告中区分门禁采纳与人工采纳。
 - **评测与数据看板**：输出 Pass@1/Pass@K、误报识别率、破坏性修复率、复扫消警率与采纳率，并生成零依赖单页 `dashboard.html`。
 
 ```powershell
@@ -50,9 +52,41 @@ $env:OPENAI_API_KEY="ollama"
 $env:OPENAI_BASE_URL="http://127.0.0.1:11434/v1"
 $env:LLM_MODEL="qwen3-vl:4b"
 python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --max-retries 3 --run-label ollama_qwen3vl4b_20samples_official
+
+# 归一化 SARIF 2.1.0 报告（Semgrep / CodeQL / Sonar 等）
+python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project target-java-app
+
+# 回填人工 Review 采纳记录
+python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --review-file reviews.json --run-label reviewed
 ```
 
-评测产物：`reports/vuln_eval_report*.json`、`reports/vuln_eval_report*.md`、`reports/dashboard*.html`（`--run-label` 会追加批次后缀）。
+`reviews.json` 格式：
+
+```json
+{
+  "reviews": {
+    "SQLI-01": {"adopted": true, "reviewer": "security-team", "note": "merged in PR"},
+    "FP-SQL-01": {"adopted": true, "reviewer": "security-team"}
+  }
+}
+```
+
+评测产物：`reports/vuln_eval_report*.json`、`reports/vuln_eval_report*.md`、`reports/dashboard*.html`（`--run-label` 会追加批次后缀）；SARIF 归一化结果写入 `reports/sarif_alerts.json`。
+
+### 4. GitHub Action / CI 集成
+
+仓库根目录的 `action.yml` 可直接作为 composite action 使用，`.github/workflows/security-repair.yml` 提供一个 PR 触发的离线演示。真实模型运行需在 GitHub Secrets 配置 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `LLM_MODEL`：
+
+```yaml
+- uses: ./
+  with:
+    mode: vuln
+    dataset: agent/vuln/data/owasp_java_benchmark_v2.json
+    max-retries: "3"
+    run-label: ci
+```
+
+离线 CI 演示使用 `mock: "true"`，不需要模型密钥。
 
 ### 评测记录（2026-12-09）
 
@@ -108,7 +142,7 @@ Spring Boot Project (pom.xml + src/main/java)
   - `mutation_verifier.py`：轻量级隔离变异测试验证器
   - `llm_client.py`：零依赖 OpenAI 兼容客户端 + 覆盖 5 个类的 `MockLLMClient`
   - `orchestrator.py` & `reporter.py` & `cli.py`：闭环主控、报告生成与命令行入口
-  - `vuln/`：漏洞修复子模块（告警解析、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、评测报告、数据看板）；`vuln/data/owasp_java_benchmark_v2.json` 为 20 样本扩展基准
+  - `vuln/`：漏洞修复子模块（告警解析、SARIF 多源接入、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、人工采纳回填、评测报告、数据看板）；`vuln/data/owasp_java_benchmark_v2.json` 为 20 样本扩展基准
 - `templates/cwe_rules.json`：风险修复分级模板库（CWE-89 / 22 / 918 / 94 / 798 / 79 / 78 / 502 / 611 / 284 / 327 / 601 / 209 / 117）
 - `target-java-app/`：内置 **Spring Boot 3.3.5 + Java 17 + Validation + Mockito + MockMvc + JaCoCo 0.8.12** 靶场工程
   - 领域层：`OrderPricingService`、`RetryPolicyEvaluator`、`UserAccountManager`
@@ -116,6 +150,7 @@ Spring Boot Project (pom.xml + src/main/java)
   - 安全靶场：`com.example.security` 下 14 个 OWASP 漏洞样本 + 6 个误报负样本，每个样本配业务回归测试与带 `security-poc` 标签的 PoC 攻击测试；`owasp_java_samples.json` 的 7 样本子集保留给离线 Mock 演示
 - `.claude/skills/vuln-repair/SKILL.md`：可复用的漏洞修复 Agent Skill 规范
 - `.github/workflows/security-verify.yml`：构建、业务回归与漏洞修复基准的 CI 流水线
+- `action.yml`：可复用的漏洞修复验证 composite action；`security-repair.yml` 为 PR 示例 workflow
 - `tests/`：Python 核心模块单元测试
 
 ## 快速运行

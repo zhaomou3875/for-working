@@ -15,7 +15,15 @@ class AlertParserTests(unittest.TestCase):
         sqli = next(sample for sample in samples if sample.sample_id == "SQLI-01")
         self.assertIn("SELECT username", sqli.alert.code_snippet)
         self.assertEqual(sqli.alert.cwe, "CWE-89")
+        self.assertIn("SQL", sqli.alert.root_cause)
         self.assertFalse(sqli.is_false_positive)
+
+    def test_loads_extended_v2_dataset(self) -> None:
+        dataset = Path(__file__).resolve().parents[1] / "agent" / "vuln" / "data" / "owasp_java_benchmark_v2.json"
+        samples = load_samples(dataset_path=dataset, project_dir=PROJECT_DIR)
+        self.assertEqual(len(samples), 20)
+        self.assertEqual(sum(1 for sample in samples if sample.is_false_positive), 6)
+        self.assertTrue(all(sample.alert.root_cause for sample in samples))
 
     def test_marks_false_positive_samples(self) -> None:
         samples = load_samples(project_dir=PROJECT_DIR)

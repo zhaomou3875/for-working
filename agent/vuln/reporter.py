@@ -31,6 +31,8 @@ def build_summary(results: list[VulnEvalResult]) -> dict[str, object]:
     destructive = sum(1 for result in positives if result.destructive_patch)
     rescan_cleared = sum(1 for result in positives if result.rescan_cleared)
     adoption = sum(1 for result in results if result.adoption)
+    manual_results = [result for result in results if result.adoption_source == "manual"]
+    manual_adoption = sum(1 for result in manual_results if result.adoption)
     total_tokens = sum(result.prompt_tokens + result.completion_tokens for result in results)
     total_cost = round(sum(result.cost_usd for result in results), 6)
     avg_duration = round((sum(result.total_duration_ms for result in results) / len(results)) / 1000, 2) if results else 0.0
@@ -52,6 +54,9 @@ def build_summary(results: list[VulnEvalResult]) -> dict[str, object]:
         "rescan_clear_rate_pct": _pct(rescan_cleared, positive_count),
         "adoption_count": adoption,
         "adoption_rate_pct": _pct(adoption, len(results)),
+        "manual_reviewed_count": len(manual_results),
+        "manual_adoption_count": manual_adoption,
+        "manual_adoption_rate_pct": _pct(manual_adoption, len(manual_results)),
         "avg_attempts_per_positive": avg_attempts,
         "total_tokens": total_tokens,
         "total_cost_usd": total_cost,
@@ -92,6 +97,7 @@ def write_vuln_reports(
         f"- **Destructive Fix Rate**: `{summary['destructive_fix_rate_pct']}%`",
         f"- **Rescan Clear Rate**: `{summary['rescan_clear_rate_pct']}%`",
         f"- **Adoption Rate**: `{summary['adoption_rate_pct']}%`",
+        f"- **Manual Reviews / Adoptions**: `{summary['manual_reviewed_count']}` / `{summary['manual_adoption_count']}` (`{summary['manual_adoption_rate_pct']}%`)",
         f"- **Avg Attempts / Positive**: `{summary['avg_attempts_per_positive']}`",
         f"- **Total Tokens / Cost**: `{summary['total_tokens']}` tokens (`${summary['total_cost_usd']:.6f}`)",
         f"- **Avg Time / Sample**: `{summary['avg_duration_per_sample_s']}s`",
@@ -117,6 +123,8 @@ def write_vuln_reports(
     lines.extend(["", "## Repair Traces", ""])
     for result in results:
         lines.append(f"### `{result.sample_id}` — {result.title}")
+        if result.root_cause:
+            lines.append(f"- **Root Cause**: {result.root_cause}")
         for trace in result.traces:
             status = "PASSED" if trace.passed else f"FAILED at `{trace.stage_reached.value}`"
             lines.append(
@@ -161,7 +169,10 @@ def print_vuln_summary(
     )
     print(f"Destructive Fix Rate: {summary['destructive_fix_rate_pct']}%")
     print(f"Rescan Clear Rate: {summary['rescan_clear_rate_pct']}%")
-    print(f"Adoption Rate: {summary['adoption_rate_pct']}%")
+    print(
+        f"Adoption Rate: {summary['adoption_rate_pct']}% "
+        f"(manual {summary['manual_adoption_count']}/{summary['manual_reviewed_count']})"
+    )
     for result in results:
         print(
             f"  - {result.sample_id} [{result.cwe}/{result.severity}]: stage={result.final_stage.value}, "

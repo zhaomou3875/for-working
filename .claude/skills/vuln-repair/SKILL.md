@@ -50,6 +50,20 @@ $env:LLM_MODEL="qwen3-vl:4b"
 python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --max-retries 3 --run-label ollama_qwen3vl4b_20samples_official
 ```
 
+Normalize a SARIF 2.1.0 report from Semgrep / CodeQL / Sonar:
+
+```powershell
+python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project target-java-app
+```
+
+Apply human review decisions:
+
+```powershell
+python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --review-file reviews.json --run-label reviewed
+```
+
+The repository also ships `action.yml` and `.github/workflows/security-repair.yml` for CI integration.
+
 Outputs:
 
 - `reports/vuln_eval_report.json` — machine-readable metrics and per-attempt traces
@@ -58,7 +72,7 @@ Outputs:
 
 ## Workflow for a new finding
 
-1. Add a sample to `agent/vuln/data/owasp_java_samples.json` with `sample_id`, `cwe`, `severity`, `source_file`, `fqcn`, `alert`, `business_test`, `security_test`, and `is_false_positive`.
+1. Add a sample to `agent/vuln/data/owasp_java_samples.json` with `sample_id`, `cwe`, `severity`, `source_file`, `fqcn`, `alert`, `business_test`, `security_test`, `is_false_positive`, and an optional `root_cause`.
 2. Add the vulnerable source under `target-java-app/src/main/java/...` and copy it to `agent/vuln/fixtures/baseline/...` (the baseline makes every run repeatable).
 3. Add a business regression test (`*BusinessTest`) that passes on both vulnerable and fixed code.
 4. Add a PoC attack test (`*SecurityTest`) tagged `@Tag("security-poc")` that fails on vulnerable code and passes after the fix. The tag keeps it out of the default `mvn test` suite.
@@ -79,6 +93,8 @@ Outputs:
 
 - `agent/vuln/orchestrator.py` — five-stage repair loop and rollback
 - `agent/vuln/security_scanner.py` — lightweight SAST rescan rules
+- `agent/vuln/sarif_parser.py` — SARIF 2.1.0 alert normalization for Semgrep / CodeQL / Sonar
+- `agent/vuln/review.py` — human adoption review ingestion
 - `agent/vuln/patch_guard.py` — destructive-patch guard
 - `agent/vuln/rule_templates.py` — CWE template retrieval
 - `agent/vuln/reporter.py` — metrics aggregation

@@ -39,6 +39,7 @@ def load_samples(
             line=int(item["alert"]["line"]),
             message=item["alert"]["message"],
             code_snippet=code_snippet,
+            root_cause=str(item.get("root_cause", "")).strip(),
         )
         samples.append(
             VulnSample(

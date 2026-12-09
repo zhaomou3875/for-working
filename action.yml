@@ -1,0 +1,78 @@
+name: AI Security Repair Verification
+description: Run Java/Spring Boot unit-test and SAST vulnerability-repair verification.
+author: zhaomou3875
+inputs:
+  mode:
+    description: "Verification mode: test or vuln"
+    required: false
+    default: vuln
+  project-path:
+    description: Path to the target Maven project
+    required: false
+    default: target-java-app
+  dataset:
+    description: Vulnerability sample manifest (vuln mode only)
+    required: false
+    default: ""
+  max-retries:
+    description: Maximum generation/repair attempts per class or sample
+    required: false
+    default: "3"
+  mock:
+    description: Use the deterministic offline mock LLM when true
+    required: false
+    default: "false"
+  run-label:
+    description: Suffix used for report and dashboard filenames
+    required: false
+    default: ci
+  review-file:
+    description: Optional JSON file with human adoption decisions
+    required: false
+    default: ""
+  sast-report:
+    description: Optional SARIF 2.1.0 report to normalize instead of running the benchmark
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Set up Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+        cache: maven
+
+    - name: Run verification
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        args=(
+          --mode "${{ inputs.mode }}"
+          --project "${{ inputs['project-path'] }}"
+          --max-retries "${{ inputs['max-retries'] }}"
+          --run-label "${{ inputs['run-label'] }}"
+          --output-dir "${{ github.workspace }}/reports"
+        )
+        if [[ -n "${{ inputs.dataset }}" ]]; then
+          args+=(--dataset "${{ inputs.dataset }}")
+        fi
+        if [[ "${{ inputs.mock }}" == "true" ]]; then
+          args+=(--mock)
+        fi
+        if [[ -n "${{ inputs['review-file'] }}" ]]; then
+          args+=(--review-file "${{ inputs['review-file'] }}")
+        fi
+        if [[ -n "${{ inputs['sast-report'] }}" ]]; then
+          args+=(--sast-report "${{ inputs['sast-report'] }}")
+        fi
+        python -m agent.cli "${args[@]}"

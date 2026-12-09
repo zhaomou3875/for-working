@@ -30,6 +30,7 @@ def write_dashboard(
                 "title": result.title,
                 "cwe": result.cwe,
                 "severity": result.severity,
+                "rootCause": result.root_cause,
                 "isFalsePositive": result.is_false_positive,
                 "passAt1": 100 if result.pass_at_1 else 0,
                 "passAtK": 100 if result.pass_within_k else 0,

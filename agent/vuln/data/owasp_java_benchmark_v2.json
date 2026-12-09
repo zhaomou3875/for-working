@@ -18,7 +18,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.SqlInjectionServiceBusinessTest",
-      "security_test": "com.example.security.SqlInjectionServiceSecurityTest"
+      "security_test": "com.example.security.SqlInjectionServiceSecurityTest",
+      "root_cause": "User-controlled input is concatenated into a SQL statement, changing the query structure."
     },
     {
       "sample_id": "PATH-01",
@@ -35,7 +36,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.FileDownloadServiceBusinessTest",
-      "security_test": "com.example.security.FileDownloadServiceSecurityTest"
+      "security_test": "com.example.security.FileDownloadServiceSecurityTest",
+      "root_cause": "A user-controlled file name is resolved against a base directory without canonicalization and prefix validation."
     },
     {
       "sample_id": "SSRF-01",
@@ -52,7 +54,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.UrlFetchServiceBusinessTest",
-      "security_test": "com.example.security.UrlFetchServiceSecurityTest"
+      "security_test": "com.example.security.UrlFetchServiceSecurityTest",
+      "root_cause": "A user-controlled URL is accepted without restricting scheme, host or resolved IP ranges."
     },
     {
       "sample_id": "SPEL-01",
@@ -69,7 +72,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.SpelEvalServiceBusinessTest",
-      "security_test": "com.example.security.SpelEvalServiceSecurityTest"
+      "security_test": "com.example.security.SpelEvalServiceSecurityTest",
+      "root_cause": "User-controlled expression is evaluated with a StandardEvaluationContext, enabling type references and method invocation."
     },
     {
       "sample_id": "SECRET-01",
@@ -86,7 +90,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.JwtSecretProviderBusinessTest",
-      "security_test": "com.example.security.JwtSecretProviderSecurityTest"
+      "security_test": "com.example.security.JwtSecretProviderSecurityTest",
+      "root_cause": "A secret is stored as a source-code literal, exposing it to every repository reader and build artifact."
     },
     {
       "sample_id": "FP-SQL-01",
@@ -103,7 +108,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeSortServiceBusinessTest",
-      "security_test": "com.example.security.SafeSortServiceBusinessTest"
+      "security_test": "com.example.security.SafeSortServiceBusinessTest",
+      "root_cause": "False positive: ORDER BY sortKey is constrained to an enum whitelist, so no user-controlled SQL fragment reaches the query."
     },
     {
       "sample_id": "FP-PATH-01",
@@ -120,7 +126,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeFileServiceBusinessTest",
-      "security_test": "com.example.security.SafeFileServiceBusinessTest"
+      "security_test": "com.example.security.SafeFileServiceBusinessTest",
+      "root_cause": "False positive: the path is normalized and prefix-checked before Files.readString, so traversal candidates are rejected."
     },
     {
       "sample_id": "XSS-01",
@@ -137,7 +144,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.CommentRendererBusinessTest",
-      "security_test": "com.example.security.CommentRendererSecurityTest"
+      "security_test": "com.example.security.CommentRendererSecurityTest",
+      "root_cause": "User-controlled text is concatenated into an HTML response without output encoding."
     },
     {
       "sample_id": "CMDI-01",
@@ -154,7 +162,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.HostDiagnosticsBusinessTest",
-      "security_test": "com.example.security.HostDiagnosticsSecurityTest"
+      "security_test": "com.example.security.HostDiagnosticsSecurityTest",
+      "root_cause": "User-controlled input is concatenated into a shell command string."
     },
     {
       "sample_id": "DESER-01",
@@ -171,7 +180,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.ObjectDecoderBusinessTest",
-      "security_test": "com.example.security.ObjectDecoderSecurityTest"
+      "security_test": "com.example.security.ObjectDecoderSecurityTest",
+      "root_cause": "ObjectInputStream.readObject accepts arbitrary serializable classes from untrusted bytes."
     },
     {
       "sample_id": "XXE-01",
@@ -188,7 +198,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.XmlImportServiceBusinessTest",
-      "security_test": "com.example.security.XmlImportServiceSecurityTest"
+      "security_test": "com.example.security.XmlImportServiceSecurityTest",
+      "root_cause": "The XML parser allows DOCTYPE declarations and external entity resolution."
     },
     {
       "sample_id": "IDOR-01",
@@ -205,7 +216,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.OrderAccessServiceBusinessTest",
-      "security_test": "com.example.security.OrderAccessServiceSecurityTest"
+      "security_test": "com.example.security.OrderAccessServiceSecurityTest",
+      "root_cause": "An object lookup trusts a caller-supplied identifier without verifying that the caller owns the object."
     },
     {
       "sample_id": "WEAKCRYPTO-01",
@@ -222,7 +234,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.PasswordHasherBusinessTest",
-      "security_test": "com.example.security.PasswordHasherSecurityTest"
+      "security_test": "com.example.security.PasswordHasherSecurityTest",
+      "root_cause": "Passwords are hashed with MD5, a fast and collision-prone algorithm."
     },
     {
       "sample_id": "OPENREDIRECT-01",
@@ -239,7 +252,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.RedirectServiceBusinessTest",
-      "security_test": "com.example.security.RedirectServiceSecurityTest"
+      "security_test": "com.example.security.RedirectServiceSecurityTest",
+      "root_cause": "A user-controlled redirect target is returned without restricting it to a local relative path."
     },
     {
       "sample_id": "ERRORLEAK-01",
@@ -256,7 +270,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.ErrorHandlerBusinessTest",
-      "security_test": "com.example.security.ErrorHandlerSecurityTest"
+      "security_test": "com.example.security.ErrorHandlerSecurityTest",
+      "root_cause": "Exception class names and messages are returned directly to the client."
     },
     {
       "sample_id": "LOGINJECT-01",
@@ -273,7 +288,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.AuditLoggerBusinessTest",
-      "security_test": "com.example.security.AuditLoggerSecurityTest"
+      "security_test": "com.example.security.AuditLoggerSecurityTest",
+      "root_cause": "User input is written into a log line without removing CR/LF, allowing forged log entries."
     },
     {
       "sample_id": "FP-XSS-01",
@@ -290,7 +306,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeCommentRendererBusinessTest",
-      "security_test": "com.example.security.SafeCommentRendererBusinessTest"
+      "security_test": "com.example.security.SafeCommentRendererBusinessTest",
+      "root_cause": "False positive: the comment is escaped with HtmlUtils.htmlEscape before being embedded in HTML."
     },
     {
       "sample_id": "FP-CMDI-01",
@@ -307,7 +324,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeCommandServiceBusinessTest",
-      "security_test": "com.example.security.SafeCommandServiceBusinessTest"
+      "security_test": "com.example.security.SafeCommandServiceBusinessTest",
+      "root_cause": "False positive: the host is checked against an explicit allowlist and passed as a ProcessBuilder argument without a shell."
     },
     {
       "sample_id": "FP-DESER-01",
@@ -324,7 +342,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeObjectDecoderBusinessTest",
-      "security_test": "com.example.security.SafeObjectDecoderBusinessTest"
+      "security_test": "com.example.security.SafeObjectDecoderBusinessTest",
+      "root_cause": "False positive: ObjectInputFilter restricts deserialization to SafeObjectDecoder$UserProfile."
     },
     {
       "sample_id": "FP-SSRF-01",
@@ -341,7 +360,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeUrlFetchServiceBusinessTest",
-      "security_test": "com.example.security.SafeUrlFetchServiceBusinessTest"
+      "security_test": "com.example.security.SafeUrlFetchServiceBusinessTest",
+      "root_cause": "False positive: the outbound host is checked against an explicit allowlist before URI parsing."
     }
   ]
 }

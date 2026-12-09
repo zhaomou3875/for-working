@@ -55,6 +55,8 @@ def build_initial_prompt(
     ]
     if alert.code_snippet:
         parts.append(f"- Flagged code: `{alert.code_snippet}`")
+    if alert.root_cause:
+        parts.append(f"- Root cause: {alert.root_cause}")
     parts.extend(
         [
             "",

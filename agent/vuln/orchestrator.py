@@ -144,6 +144,8 @@ class VulnRepairOrchestrator:
         original_source = source_path.read_text(encoding="utf-8")
         alert = sample.alert
         template = retrieve_template(self.templates, sample.cwe) if self.use_templates else None
+        if not alert.root_cause:
+            alert.root_cause = (template.root_cause if template else "").strip()
         business_test_code = self._read_test_source(sample.business_test)
         security_test_code = (
             self._read_test_source(sample.security_test)
@@ -520,5 +522,6 @@ class VulnRepairOrchestrator:
             prompt_tokens=total_prompt,
             completion_tokens=total_completion,
             cost_usd=total_cost,
+            root_cause=alert.root_cause,
             traces=traces,
         )

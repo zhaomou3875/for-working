@@ -18,7 +18,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.SqlInjectionServiceBusinessTest",
-      "security_test": "com.example.security.SqlInjectionServiceSecurityTest"
+      "security_test": "com.example.security.SqlInjectionServiceSecurityTest",
+      "root_cause": "User-controlled input is concatenated into a SQL statement, changing the query structure."
     },
     {
       "sample_id": "PATH-01",
@@ -35,7 +36,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.FileDownloadServiceBusinessTest",
-      "security_test": "com.example.security.FileDownloadServiceSecurityTest"
+      "security_test": "com.example.security.FileDownloadServiceSecurityTest",
+      "root_cause": "A user-controlled file name is resolved against a base directory without canonicalization and prefix validation."
     },
     {
       "sample_id": "SSRF-01",
@@ -52,7 +54,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.UrlFetchServiceBusinessTest",
-      "security_test": "com.example.security.UrlFetchServiceSecurityTest"
+      "security_test": "com.example.security.UrlFetchServiceSecurityTest",
+      "root_cause": "A user-controlled URL is accepted without restricting scheme, host or resolved IP ranges."
     },
     {
       "sample_id": "SPEL-01",
@@ -69,7 +72,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.SpelEvalServiceBusinessTest",
-      "security_test": "com.example.security.SpelEvalServiceSecurityTest"
+      "security_test": "com.example.security.SpelEvalServiceSecurityTest",
+      "root_cause": "User-controlled expression is evaluated with a StandardEvaluationContext, enabling type references and method invocation."
     },
     {
       "sample_id": "SECRET-01",
@@ -86,7 +90,8 @@
       },
       "is_false_positive": false,
       "business_test": "com.example.security.JwtSecretProviderBusinessTest",
-      "security_test": "com.example.security.JwtSecretProviderSecurityTest"
+      "security_test": "com.example.security.JwtSecretProviderSecurityTest",
+      "root_cause": "A secret is stored as a source-code literal, exposing it to every repository reader and build artifact."
     },
     {
       "sample_id": "FP-SQL-01",
@@ -103,7 +108,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeSortServiceBusinessTest",
-      "security_test": "com.example.security.SafeSortServiceBusinessTest"
+      "security_test": "com.example.security.SafeSortServiceBusinessTest",
+      "root_cause": "False positive: ORDER BY sortKey is constrained to an enum whitelist, so no user-controlled SQL fragment reaches the query."
     },
     {
       "sample_id": "FP-PATH-01",
@@ -120,7 +126,8 @@
       },
       "is_false_positive": true,
       "business_test": "com.example.security.SafeFileServiceBusinessTest",
-      "security_test": "com.example.security.SafeFileServiceBusinessTest"
+      "security_test": "com.example.security.SafeFileServiceBusinessTest",
+      "root_cause": "False positive: the path is normalized and prefix-checked before Files.readString, so traversal candidates are rejected."
     }
   ]
 }

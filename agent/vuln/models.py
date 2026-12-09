@@ -42,6 +42,7 @@ class VulnAlert:
     line: int
     message: str
     code_snippet: str = ""
+    root_cause: str = ""
 
 
 @dataclass
@@ -124,6 +125,10 @@ class VulnEvalResult:
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float
+    root_cause: str = ""
+    adoption_source: str = "gate"
+    reviewer: str = ""
+    review_note: str = ""
     traces: list[RepairAttemptTrace] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:

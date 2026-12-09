@@ -1,0 +1,30 @@
+name: security-repair
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run vulnerability repair verification (offline mock)
+        uses: ./
+        with:
+          mode: vuln
+          mock: "true"
+          run-label: ci
+
+      - name: Upload verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-repair-verification
+          path: |
+            reports/vuln_eval_report_ci.json
+            reports/vuln_eval_report_ci.md
+            reports/dashboard_ci.html

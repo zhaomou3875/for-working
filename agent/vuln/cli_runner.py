@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 from agent.config import AgentConfig
@@ -10,10 +12,25 @@ from agent.vuln.alert_parser import DEFAULT_DATASET_PATH
 from agent.vuln.dashboard import write_dashboard
 from agent.vuln.orchestrator import VulnRepairOrchestrator
 from agent.vuln.reporter import print_vuln_summary, write_vuln_reports
+from agent.vuln.review import apply_reviews, load_reviews
 from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH
 
 
 def run_vuln_mode(args: argparse.Namespace) -> int:
+    if getattr(args, "sast_report", None):
+        from agent.vuln.sarif_parser import parse_sarif
+
+        alerts = parse_sarif(Path(args.sast_report).resolve(), project_dir=args.project.resolve())
+        output_dir = args.output_dir.resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / "sarif_alerts.json"
+        output_path.write_text(
+            json.dumps([asdict(alert) for alert in alerts], indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        print(f"Normalized {len(alerts)} SARIF alerts -> {output_path}")
+        return 0
+
     config = AgentConfig.from_env(
         project_dir=args.project.resolve(),
         output_dir=args.output_dir.resolve(),
@@ -32,6 +49,8 @@ def run_vuln_mode(args: argparse.Namespace) -> int:
         use_templates=not args.no_templates,
     )
     results = orchestrator.run(sample_filter=args.sample)
+    reviews = load_reviews(Path(args.review_file).resolve() if args.review_file else None)
+    apply_reviews(results, reviews)
     label = args.run_label.strip() if args.run_label else ""
     report_stem = f"vuln_eval_report_{label}" if label else "vuln_eval_report"
     dashboard_stem = f"dashboard_{label}" if label else "dashboard"

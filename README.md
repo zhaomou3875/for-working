@@ -55,7 +55,7 @@ python -m agent.cli --mode vuln --max-retries 3 --no-templates --run-label basel
 | Mock（确定性夹具） | 20% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b`（本机 Ollama 真实模型） | 80% | 100% | 100% | 0% | 100% |
 
-真实模型评测使用本机 Ollama 的 `qwen3-vl:4b`，共 7 个样本、12,557 tokens、平均 11.58s/样本；接入更强模型后可直接重跑命令刷新数据。
+真实模型评测使用本机 Ollama 的 `qwen3-vl:4b`，共 7 个样本、12,557 tokens、平均 11.58s/样本；接入更强模型后可直接重跑命令刷新数据。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 

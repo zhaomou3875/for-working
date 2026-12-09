@@ -1,25 +1,39 @@
 # Java & Spring Boot Verify Agent — 单测生成与漏洞修复的确定性验证闭环系统
 
+[![security-repair](https://github.com/zhaomou3875/for-working/actions/workflows/security-repair.yml/badge.svg)](https://github.com/zhaomou3875/for-working/actions/workflows/security-repair.yml)
+
 本项目实现了一个 **Python 调度 + Java / Spring Boot / Maven 确定性沙箱验证** 的闭环系统，包含两条流水线：面向 AI 生成单测的质量验证（`test` 模式），以及面向 SAST 漏洞的自动修复与复扫验证（`vuln` 模式）。
+
+## 项目成果
+
+- **20 样本漏洞修复基准**：14 个真漏洞 Pass@1 `14/14`，6 个误报识别 `6/6`，破坏性修复率 `0%`，复扫消警率 `100%`，采纳率 `20/20`
+- **消融实验**：关闭 CWE 模板检索后 Pass@K 从 `100%` 降至 `20%`，验证模板检索对修复质量的贡献
+- **工程化能力**：SARIF 多源接入、真实 Semgrep 复扫、自动 PoC 生成、人工采纳回填、GitHub Actions CI
+
+![评测看板](docs/assets/dashboard.png)
+
+[官方评测报告](docs/reports/official_20samples.md) · [评测看板](docs/reports/official_20samples_dashboard.html) · [消融实验](docs/reports/ablation_no_templates.md) · [Semgrep 复扫记录](docs/reports/semgrep_rescan_demo.md) · [Semgrep 复扫看板](docs/reports/semgrep_rescan_dashboard.html) · [CI 报告](docs/ci/ci_report.md)
 
 ## 漏洞修复与复扫验证（`vuln` 模式）
 
 面向安全研发场景的完整修复 Agent：**告警解析 → 误报判别 → CWE 分级模板检索 → 补丁生成 → 编译 + 业务回归 + SAST 复扫 + PoC 攻击验证**。
 
-```
-SAST Alert (CWE / file / line / rule)
-       │
-       ▼
-[1. 告警解析与上下文定位] → [2. 误报判别：NO_ACTION_NEEDED 或确认漏洞]
-       │
-       ▼
-[3. CWE 分级模板检索] → [4. LLM 生成完整修复补丁]
-       │
-       ▼
-[5. 四重确定性门禁] 编译 → 业务回归 → SAST 复扫 → PoC 攻击验证
-       │            （任一门禁失败：精确反馈回喂，最多 K 轮自修复）
-       ▼
-[6. 评测报告 + 单页数据看板]
+```mermaid
+flowchart LR
+    A[SAST Alert / SARIF] --> B[告警解析与上下文定位]
+    B --> C{误报判别}
+    C -->|误报| D[NO_ACTION_NEEDED]
+    C -->|真实漏洞| E[CWE 分级模板检索]
+    E --> F[LLM 生成完整修复补丁]
+    F --> G[补丁护栏]
+    G --> H[四重确定性门禁]
+    H --> H1[编译]
+    H --> H2[业务回归]
+    H --> H3[SAST 复扫]
+    H --> H4[PoC 攻击验证]
+    H --> I{全部通过?}
+    I -->|否| J[结构化失败反馈] --> F
+    I -->|是| K[评测报告 + 单页数据看板]
 ```
 
 - **正负样本对照库**：`agent/vuln/data/owasp_java_samples.json` 内置 7 个样本（5 个真漏洞 + 2 个误报）；`owasp_java_benchmark_v2.json` 扩展为 20 个样本（14 个真漏洞 + 6 个误报），覆盖 CWE-89/22/918/94/798/79/78/502/611/284/327/601/209/117 共 14 类 CWE。
@@ -104,11 +118,12 @@ python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v
 | 配置 | Pass@1 | Pass@K | 误报识别率 | 破坏性修复率 | 采纳率 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Mock（确定性夹具，7 样本） | 20% | 100% | 100% | 0% | 100% |
+| Mock（7 样本，真实 Semgrep 复扫） | 20% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` + CWE 模板检索（7 样本首轮） | 80% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` + CWE 模板检索（20 样本扩展） | 100% | 100% | 100% | 0% | 100% |
 | `qwen3-vl:4b` 裸 Prompt（7 样本消融） | 20% | 20% | 100% | 0% | 42.86% |
 
-20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：`reports/vuln_eval_report_ollama_qwen3vl4b_20samples_official.md`；看板：`reports/dashboard_ollama_qwen3vl4b_20samples_official.html`。
+20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：[docs/reports/official_20samples.md](docs/reports/official_20samples.md)；看板：[docs/reports/official_20samples_dashboard.html](docs/reports/official_20samples_dashboard.html)。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 
@@ -163,6 +178,7 @@ Spring Boot Project (pom.xml + src/main/java)
 - `.claude/skills/vuln-repair/SKILL.md`：可复用的漏洞修复 Agent Skill 规范
 - `.github/workflows/security-verify.yml`：构建、业务回归与漏洞修复基准的 CI 流水线
 - `action.yml`：可复用的漏洞修复验证 composite action；`security-repair.yml` 为 PR 示例 workflow
+- `docs/`：作品集展示材料（官方评测报告、评测看板、消融实验、Semgrep 复扫记录、CI 报告与 dashboard 截图）
 - `tests/`：Python 核心模块单元测试
 
 ## 快速运行

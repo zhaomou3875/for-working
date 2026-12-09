@@ -132,12 +132,32 @@ class VulnRepairOrchestrator:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(fixture, target)
 
+    def _read_test_source(self, fqcn: str) -> str:
+        """读取验收测试源码，作为 Prompt 中不可修改的契约上下文。"""
+        test_path = self.project_dir / "src" / "test" / "java" / Path(*fqcn.split(".")).with_suffix(".java")
+        if test_path.exists():
+            return test_path.read_text(encoding="utf-8", errors="replace")
+        return ""
+
     def _process_sample(self, sample: VulnSample) -> VulnEvalResult:
         source_path = self.project_dir / sample.source_file
         original_source = source_path.read_text(encoding="utf-8")
         alert = sample.alert
         template = retrieve_template(self.templates, sample.cwe) if self.use_templates else None
-        prompt = build_initial_prompt(sample, alert, template, original_source)
+        business_test_code = self._read_test_source(sample.business_test)
+        security_test_code = (
+            self._read_test_source(sample.security_test)
+            if sample.security_test != sample.business_test
+            else ""
+        )
+        prompt = build_initial_prompt(
+            sample,
+            alert,
+            template,
+            original_source,
+            business_test_code=business_test_code,
+            security_test_code=security_test_code,
+        )
 
         traces: list[RepairAttemptTrace] = []
         passed = False
@@ -215,7 +235,15 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.FALSE_POSITIVE_CHECK
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -239,7 +267,15 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.FALSE_POSITIVE_CHECK
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, "NO_ACTION_NEEDED", feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    "NO_ACTION_NEEDED",
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -266,7 +302,15 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.PATCH_GUARD
                 destructive = True
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -294,7 +338,15 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.COMPILE
                 source_path.write_text(original_source, encoding="utf-8")
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -323,7 +375,15 @@ class VulnRepairOrchestrator:
                 destructive = True
                 source_path.write_text(original_source, encoding="utf-8")
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -353,7 +413,15 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.RESCAN
                 source_path.write_text(original_source, encoding="utf-8")
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 
@@ -383,7 +451,15 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.POC_VERIFICATION
                 source_path.write_text(original_source, encoding="utf-8")
                 prompt = build_repair_prompt(
-                    sample, alert, template, original_source, candidate_code, feedback, attempt
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    feedback,
+                    attempt,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
                 )
                 continue
 

@@ -24,6 +24,7 @@ SAST Alert (CWE / file / line / rule)
 
 - **正负样本对照库**：`agent/vuln/data/owasp_java_samples.json` 内置 5 个真漏洞（SQL 注入、路径遍历、SSRF、SpEL 注入、硬编码凭证）+ 2 个扫描器误报负样本。
 - **双重防假修复门禁**：修复不仅要求“SAST 不报警”，还必须让原有 JUnit 业务测试全绿、PoC 攻击测试从“可攻破”变为“被拦截”。
+- **验收契约注入**：业务回归与 PoC 攻击测试源码会作为“不可修改的验收契约”进入修复 Prompt，避免模型修复方向偏离真实测试语义。
 - **CWE 分级模板库**：`templates/cwe_rules.json` 按 CWE + 风险等级提供推荐安全 API、反模式约束与验证要求。
 - **评测与数据看板**：输出 Pass@1/Pass@K、误报识别率、破坏性修复率、复扫消警率与采纳率，并生成零依赖单页 `dashboard.html`。
 
@@ -46,6 +47,15 @@ python -m agent.cli --mode vuln --max-retries 3 --no-templates --run-label basel
 ```
 
 评测产物：`reports/vuln_eval_report.json`、`reports/vuln_eval_report.md`、`reports/dashboard.html`。
+
+### 评测记录（2026-12-09）
+
+| LLM Backend | Pass@1 | Pass@K | 误报识别率 | 破坏性修复率 | 采纳率 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Mock（确定性夹具） | 20% | 100% | 100% | 0% | 100% |
+| `qwen3-vl:4b`（本机 Ollama 真实模型） | 80% | 100% | 100% | 0% | 100% |
+
+真实模型评测使用本机 Ollama 的 `qwen3-vl:4b`，共 7 个样本、12,557 tokens、平均 11.58s/样本；接入更强模型后可直接重跑命令刷新数据。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 

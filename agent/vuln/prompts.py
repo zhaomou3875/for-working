@@ -22,11 +22,25 @@ Hard rules:
 """
 
 
+def _append_acceptance_tests(parts: list[str], business_test_code: str, security_test_code: str) -> None:
+    """把现有业务回归与 PoC 测试源码作为不可修改的验收契约附进 Prompt。"""
+    if not business_test_code and not security_test_code:
+        return
+    parts.append("")
+    parts.append("## Existing Acceptance Tests (must pass; NEVER modify or weaken these tests)")
+    if business_test_code:
+        parts.extend(["### Business regression test", "```java", business_test_code.strip(), "```"])
+    if security_test_code:
+        parts.extend(["### Security PoC attack test", "```java", security_test_code.strip(), "```"])
+
+
 def build_initial_prompt(
     sample: VulnSample,
     alert: VulnAlert,
     template: RuleTemplate | None,
     source_code: str,
+    business_test_code: str = "",
+    security_test_code: str = "",
 ) -> str:
     """构造首轮漏洞修复提示词。"""
     parts = [
@@ -50,6 +64,11 @@ def build_initial_prompt(
             "```java",
             source_code.strip(),
             "```",
+        ]
+    )
+    _append_acceptance_tests(parts, business_test_code, security_test_code)
+    parts.extend(
+        [
             "",
             "Decide whether this alert is a false positive. If it is real, return the complete repaired Java file.",
         ]
@@ -65,6 +84,8 @@ def build_repair_prompt(
     previous_patch: str,
     feedback: str,
     attempt: int,
+    business_test_code: str = "",
+    security_test_code: str = "",
 ) -> str:
     """构造自我修复提示词：把上一轮补丁与精确的验证失败原因喂回模型。"""
     parts = [
@@ -85,8 +106,13 @@ def build_repair_prompt(
         "```java",
         original_source.strip(),
         "```",
-        "",
-        "Return the complete corrected Java source file inside one ```java block.",
-        "If the alert is actually a false positive, output exactly NO_ACTION_NEEDED.",
     ]
+    _append_acceptance_tests(parts, business_test_code, security_test_code)
+    parts.extend(
+        [
+            "",
+            "Return the complete corrected Java source file inside one ```java block.",
+            "If the alert is actually a false positive, output exactly NO_ACTION_NEEDED.",
+        ]
+    )
     return "\n".join(parts)

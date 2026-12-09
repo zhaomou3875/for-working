@@ -56,6 +56,18 @@ Normalize a SARIF 2.1.0 report from Semgrep / CodeQL / Sonar:
 python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project target-java-app
 ```
 
+Use the real Semgrep CLI as the rescan gate (install with `python -m pip install semgrep`):
+
+```powershell
+python -m agent.cli --mode vuln --rescan-engine semgrep --mock --sample SQLI-01 --run-label semgrep_demo
+```
+
+Generate and validate a JUnit 5 PoC before repairing (real model required):
+
+```powershell
+python -m agent.cli --mode vuln --sample SQLI-01 --generate-poc --max-retries 3 --run-label poc_generated
+```
+
 Apply human review decisions:
 
 ```powershell
@@ -92,7 +104,9 @@ Outputs:
 ## Key files
 
 - `agent/vuln/orchestrator.py` — five-stage repair loop and rollback
-- `agent/vuln/security_scanner.py` — lightweight SAST rescan rules
+- `agent/vuln/security_scanner.py` — lightweight built-in SAST rescan rules
+- `agent/vuln/semgrep_scanner.py` — real Semgrep CLI rescan adapter
+- `agent/vuln/poc_generator.py` — LLM PoC generation and vulnerable-baseline validation
 - `agent/vuln/sarif_parser.py` — SARIF 2.1.0 alert normalization for Semgrep / CodeQL / Sonar
 - `agent/vuln/review.py` — human adoption review ingestion
 - `agent/vuln/patch_guard.py` — destructive-patch guard

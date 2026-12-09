@@ -98,6 +98,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Vulnerability mode only: disable CWE template retrieval for a bare-prompt ablation run",
     )
     parser.add_argument(
+        "--rescan-engine",
+        choices=["builtin", "semgrep"],
+        default="builtin",
+        help="Vulnerability mode only: SAST rescan engine (`builtin` deterministic rules or real `semgrep`)",
+    )
+    parser.add_argument(
+        "--semgrep-config",
+        type=Path,
+        default=None,
+        help="Vulnerability mode only: Semgrep rule config path (default: templates/semgrep_rules.yml)",
+    )
+    parser.add_argument(
+        "--generate-poc",
+        action="store_true",
+        help="Vulnerability mode only: generate a JUnit 5 PoC with the LLM and validate it fails on the vulnerable baseline",
+    )
+    parser.add_argument(
         "--run-label",
         default=None,
         help="Vulnerability mode only: suffix for report/dashboard filenames (e.g. baseline)",

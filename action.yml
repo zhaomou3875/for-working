@@ -34,6 +34,18 @@ inputs:
     description: Optional SARIF 2.1.0 report to normalize instead of running the benchmark
     required: false
     default: ""
+  rescan-engine:
+    description: "SAST rescan engine: builtin or semgrep"
+    required: false
+    default: builtin
+  semgrep-config:
+    description: Optional Semgrep rule config path (used when rescan-engine is semgrep)
+    required: false
+    default: ""
+  generate-poc:
+    description: Generate and validate a JUnit 5 PoC with the LLM before repair when true
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -48,6 +60,11 @@ runs:
         distribution: temurin
         java-version: "17"
         cache: maven
+
+    - name: Install Semgrep
+      if: ${{ inputs['rescan-engine'] == 'semgrep' }}
+      shell: bash
+      run: python -m pip install --disable-pip-version-check semgrep
 
     - name: Run verification
       shell: bash
@@ -74,5 +91,14 @@ runs:
         fi
         if [[ -n "${{ inputs['sast-report'] }}" ]]; then
           args+=(--sast-report "${{ inputs['sast-report'] }}")
+        fi
+        if [[ "${{ inputs['rescan-engine'] }}" != "builtin" ]]; then
+          args+=(--rescan-engine "${{ inputs['rescan-engine'] }}")
+        fi
+        if [[ -n "${{ inputs['semgrep-config'] }}" ]]; then
+          args+=(--semgrep-config "${{ inputs['semgrep-config'] }}")
+        fi
+        if [[ "${{ inputs['generate-poc'] }}" == "true" ]]; then
+          args+=(--generate-poc)
         fi
         python -m agent.cli "${args[@]}"

@@ -27,6 +27,8 @@ SAST Alert (CWE / file / line / rule)
 - **验收契约注入**：业务回归与 PoC 攻击测试源码会作为“不可修改的验收契约”进入修复 Prompt，避免模型修复方向偏离真实测试语义。
 - **CWE 分级模板库**：`templates/cwe_rules.json` 按 CWE + 风险等级提供推荐安全 API、反模式约束与验证要求。
 - **多源告警接入**：`agent/vuln/sarif_parser.py` 支持 SARIF 2.1.0，可归一化 Semgrep / CodeQL / Sonar 等扫描器的告警。
+- **真实 Semgrep 复扫**：`--rescan-engine semgrep` 调用真实 Semgrep CLI，内置 `templates/semgrep_rules.yml` 覆盖 14 类 CWE；默认的 `builtin` 规则作为离线 fallback。
+- **自动 PoC 生成**：`--generate-poc` 让 LLM 根据漏洞上下文生成 JUnit 5 攻击测试，并先在漏洞基线上验证“测试确实会失败”，通过后才作为修复验收契约。
 - **根因与人工采纳**：样本/告警带结构化 `root_cause` 字段；`--review-file` 可回填真实人工采纳记录，报告中区分门禁采纳与人工采纳。
 - **评测与数据看板**：输出 Pass@1/Pass@K、误报识别率、破坏性修复率、复扫消警率与采纳率，并生成零依赖单页 `dashboard.html`。
 
@@ -55,6 +57,15 @@ python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v
 
 # 归一化 SARIF 2.1.0 报告（Semgrep / CodeQL / Sonar 等）
 python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project target-java-app
+
+# 使用真实 Semgrep 作为复扫引擎（需先安装 semgrep：python -m pip install semgrep）
+python -m agent.cli --mode vuln --rescan-engine semgrep --mock --sample SQLI-01 --run-label semgrep_demo
+
+# 自动生成并验证 PoC（使用真实模型；测试必须在漏洞基线上先失败）
+$env:OPENAI_API_KEY="ollama"
+$env:OPENAI_BASE_URL="http://127.0.0.1:11434/v1"
+$env:LLM_MODEL="qwen3-vl:4b"
+python -m agent.cli --mode vuln --sample SQLI-01 --generate-poc --max-retries 3 --run-label poc_generated
 
 # 回填人工 Review 采纳记录
 python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --review-file reviews.json --run-label reviewed
@@ -142,8 +153,9 @@ Spring Boot Project (pom.xml + src/main/java)
   - `mutation_verifier.py`：轻量级隔离变异测试验证器
   - `llm_client.py`：零依赖 OpenAI 兼容客户端 + 覆盖 5 个类的 `MockLLMClient`
   - `orchestrator.py` & `reporter.py` & `cli.py`：闭环主控、报告生成与命令行入口
-  - `vuln/`：漏洞修复子模块（告警解析、SARIF 多源接入、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、人工采纳回填、评测报告、数据看板）；`vuln/data/owasp_java_benchmark_v2.json` 为 20 样本扩展基准
+  - `vuln/`：漏洞修复子模块（告警解析、SARIF 多源接入、CWE 模板检索、内置/真实 Semgrep 复扫、自动 PoC 生成、补丁护栏、修复编排、人工采纳回填、评测报告、数据看板）；`vuln/data/owasp_java_benchmark_v2.json` 为 20 样本扩展基准
 - `templates/cwe_rules.json`：风险修复分级模板库（CWE-89 / 22 / 918 / 94 / 798 / 79 / 78 / 502 / 611 / 284 / 327 / 601 / 209 / 117）
+- `templates/semgrep_rules.yml`：与 14 类 CWE 对应的离线 Semgrep 规则集，可通过 `--semgrep-config` 替换为企业自有规则
 - `target-java-app/`：内置 **Spring Boot 3.3.5 + Java 17 + Validation + Mockito + MockMvc + JaCoCo 0.8.12** 靶场工程
   - 领域层：`OrderPricingService`、`RetryPolicyEvaluator`、`UserAccountManager`
   - Spring Boot 分层：`BillingApplication`、`OrderController`（`@RestController`）、`OrderApplicationService`（`@Service`）、`OrderRepository`（接口）、`CreateOrderRequest`/`OrderResponse`（DTO）

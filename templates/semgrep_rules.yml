@@ -1,0 +1,184 @@
+rules:
+  - id: java.security.sql-injection
+    languages: [java]
+    message: SQL injection candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-89"
+    patterns:
+      - pattern-either:
+          - pattern: $STMT.executeQuery("..." + $X)
+          - pattern: $STMT.executeQuery("..." + $X + "...")
+          - pattern: $STMT.executeQuery($SQL + $X)
+
+  - id: java.security.path-traversal
+    languages: [java]
+    message: Path traversal candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-22"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              Path $T = $BASE.resolve($NAME);
+              ...
+              Files.readString($T);
+          - pattern: |
+              Path $T = $BASE.resolve($NAME);
+              ...
+              Files.readAllBytes($T);
+
+  - id: java.security.ssrf
+    languages: [java]
+    message: SSRF candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-918"
+    patterns:
+      - pattern: |
+          public URI $M(String $URL) {
+            ...
+            return new URI($URL);
+          }
+      - pattern-not: |
+          public URI $M(String $URL) {
+            ...
+            getHost();
+            ...
+            return new URI($URL);
+          }
+
+  - id: java.security.spel
+    languages: [java]
+    message: SpEL injection candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-94"
+    pattern: new StandardEvaluationContext()
+
+  - id: java.security.hardcoded-secret
+    languages: [java]
+    message: Hardcoded secret candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-798"
+    patterns:
+      - pattern: $SECRET = "..."
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: '(?i).*(secret|password|passwd|api[_-]?key|token).*'
+
+  - id: java.security.xss
+    languages: [java]
+    message: XSS candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-79"
+    patterns:
+      - pattern: return "<div class=\"comment\">" + $X + "</div>";
+      - pattern-not-regex: 'HtmlUtils\.htmlEscape'
+
+  - id: java.security.command-injection
+    languages: [java]
+    message: Command injection candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-78"
+    patterns:
+      - pattern-either:
+          - pattern: List.of("sh", "-c", "ping -c 1 " + $HOST)
+          - pattern: Runtime.getRuntime().exec("..." + $X)
+
+  - id: java.security.deserialization
+    languages: [java]
+    message: Unsafe deserialization candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-502"
+    patterns:
+      - pattern: $IN.readObject()
+      - pattern-inside: |
+          try (ObjectInputStream $IN = new ObjectInputStream(...)) {
+            ...
+          }
+      - pattern-not-inside: |
+          try (ObjectInputStream $IN = new ObjectInputStream(...)) {
+            ...
+            $IN.setObjectInputFilter(...);
+            ...
+          }
+
+  - id: java.security.xxe
+    languages: [java]
+    message: XXE candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-611"
+    patterns:
+      - pattern: DocumentBuilderFactory.newInstance()
+      - pattern-not-inside: |
+          $F.setFeature("...disallow-doctype-decl...", true);
+          ...
+
+  - id: java.security.idor
+    languages: [java]
+    message: Possible IDOR candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-284"
+    patterns:
+      - pattern: |
+          public String getOrder(String $REQ, String $ID) {
+            ...
+            return "Order " + $ID + " belongs to " + $OWNER;
+          }
+      - pattern-not: |
+          public String getOrder(String $REQ, String $ID) {
+            ...
+            $REQ.equals(...);
+            ...
+          }
+
+  - id: java.security.weak-crypto
+    languages: [java]
+    message: Weak crypto candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-327"
+    pattern: MessageDigest.getInstance("MD5")
+
+  - id: java.security.open-redirect
+    languages: [java]
+    message: Open redirect candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-601"
+    patterns:
+      - pattern: |
+          public String resolve(String $TARGET) {
+            ...
+            return $TARGET;
+          }
+      - pattern-not: |
+          public String resolve(String $TARGET) {
+            ...
+            $TARGET.startsWith("/");
+            ...
+            return $TARGET;
+          }
+
+  - id: java.security.error-leak
+    languages: [java]
+    message: Error information leak candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-209"
+    pattern: 'return $E.getClass().getName() + ": " + $E.getMessage();'
+
+  - id: java.security.log-injection
+    languages: [java]
+    message: Log injection candidate
+    severity: ERROR
+    metadata:
+      cwe: "CWE-117"
+    pattern: lines.add("LOGIN user=" + $USERNAME);

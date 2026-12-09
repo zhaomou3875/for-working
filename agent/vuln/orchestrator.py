@@ -23,9 +23,11 @@ from agent.vuln.models import (
     VulnStage,
 )
 from agent.vuln.patch_guard import check_patch
+from agent.vuln.poc_generator import PocGenerationResult, PocGenerator
 from agent.vuln.prompts import VULN_SYSTEM_PROMPT, build_initial_prompt, build_repair_prompt
 from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH, load_templates, retrieve_template
 from agent.vuln.security_scanner import SecurityScanner
+from agent.vuln.semgrep_scanner import SemgrepScanner
 
 DEFAULT_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "baseline"
 POC_SUREFIRE_ARGS = ["-Dsurefire.excluded.groups=none"]
@@ -82,6 +84,9 @@ class VulnRepairOrchestrator:
         diff_line_threshold: int = 80,
         use_templates: bool = True,
         llm_client: LLMClient | None = None,
+        rescan_engine: str = "builtin",
+        semgrep_config: Path | None = None,
+        generate_poc: bool = False,
     ) -> None:
         self.config = config
         self.project_dir = config.project_dir
@@ -97,12 +102,29 @@ class VulnRepairOrchestrator:
         self.use_templates = use_templates
         self.templates = load_templates(self.templates_path)
         self.scanner = SecurityScanner()
+        self.rescan_engine = rescan_engine
+        self.semgrep_scanner = (
+            SemgrepScanner(project_dir=self.project_dir, config_path=semgrep_config)
+            if rescan_engine == "semgrep"
+            else None
+        )
         if llm_client is not None:
             self.llm = llm_client
         elif config.use_mock:
             self.llm = MockVulnLLMClient()
         else:
             self.llm = OpenAICompatibleClient(config)
+        self.generate_poc = generate_poc
+        self.poc_generator = (
+            PocGenerator(
+                project_dir=self.project_dir,
+                sandbox=self.sandbox,
+                llm_client=self.llm,
+                max_attempts=max(1, min(config.max_retries, 3)),
+            )
+            if generate_poc
+            else None
+        )
 
     def run(self, sample_filter: str | None = None) -> list[VulnEvalResult]:
         """按样本清单逐个执行漏洞修复闭环，并在结束后恢复漏洞基线。"""
@@ -147,11 +169,24 @@ class VulnRepairOrchestrator:
         if not alert.root_cause:
             alert.root_cause = (template.root_cause if template else "").strip()
         business_test_code = self._read_test_source(sample.business_test)
+        security_test = sample.security_test
         security_test_code = (
             self._read_test_source(sample.security_test)
             if sample.security_test != sample.business_test
             else ""
         )
+        poc_generation: PocGenerationResult | None = None
+        if self.poc_generator is not None and not sample.is_false_positive:
+            poc_generation = self.poc_generator.generate(
+                sample,
+                alert,
+                template,
+                original_source,
+                business_test_code=business_test_code,
+            )
+            if poc_generation is not None:
+                security_test = poc_generation.test_fqcn
+                security_test_code = poc_generation.test_code
         prompt = build_initial_prompt(
             sample,
             alert,
@@ -389,9 +424,14 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
+            rescan_results = (
+                self.semgrep_scanner.scan_file(source_path)
+                if self.semgrep_scanner is not None
+                else self.scanner.scan_source(candidate_code)
+            )
             rescan_findings = [
                 finding
-                for finding in self.scanner.scan_source(candidate_code)
+                for finding in rescan_results
                 if finding.cwe == sample.cwe or finding.rule_id == alert.rule_id
             ]
             if rescan_findings:
@@ -428,7 +468,7 @@ class VulnRepairOrchestrator:
                 continue
 
             poc_ok, poc_failures, _, poc_raw = self.sandbox.run_test_class(
-                sample.security_test,
+                security_test,
                 sample.fqcn,
                 extra_args=POC_SUREFIRE_ARGS,
             )
@@ -523,5 +563,9 @@ class VulnRepairOrchestrator:
             completion_tokens=total_completion,
             cost_usd=total_cost,
             root_cause=alert.root_cause,
+            poc_generated=poc_generation is not None,
+            poc_generation_attempts=poc_generation.attempts if poc_generation is not None else 0,
+            poc_valid_on_vulnerable=bool(poc_generation and poc_generation.valid_on_vulnerable),
+            generated_poc_fqcn=poc_generation.test_fqcn if poc_generation is not None else "",
             traces=traces,
         )

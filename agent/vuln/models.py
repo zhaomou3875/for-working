@@ -129,6 +129,10 @@ class VulnEvalResult:
     adoption_source: str = "gate"
     reviewer: str = ""
     review_note: str = ""
+    poc_generated: bool = False
+    poc_generation_attempts: int = 0
+    poc_valid_on_vulnerable: bool = False
+    generated_poc_fqcn: str = ""
     traces: list[RepairAttemptTrace] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:

@@ -14,6 +14,7 @@ from agent.vuln.orchestrator import VulnRepairOrchestrator
 from agent.vuln.reporter import print_vuln_summary, write_vuln_reports
 from agent.vuln.review import apply_reviews, load_reviews
 from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH
+from agent.vuln.semgrep_scanner import SemgrepUnavailableError
 
 
 def run_vuln_mode(args: argparse.Namespace) -> int:
@@ -41,13 +42,20 @@ def run_vuln_mode(args: argparse.Namespace) -> int:
     )
     dataset_path = Path(args.dataset).resolve() if args.dataset else DEFAULT_DATASET_PATH
     templates_path = Path(args.templates).resolve() if args.templates else DEFAULT_TEMPLATES_PATH
-    orchestrator = VulnRepairOrchestrator(
-        config,
-        dataset_path=dataset_path,
-        templates_path=templates_path,
-        restore_after_run=not args.keep_fixes,
-        use_templates=not args.no_templates,
-    )
+    try:
+        orchestrator = VulnRepairOrchestrator(
+            config,
+            dataset_path=dataset_path,
+            templates_path=templates_path,
+            restore_after_run=not args.keep_fixes,
+            use_templates=not args.no_templates,
+            rescan_engine=getattr(args, "rescan_engine", "builtin"),
+            semgrep_config=Path(args.semgrep_config).resolve() if getattr(args, "semgrep_config", None) else None,
+            generate_poc=getattr(args, "generate_poc", False),
+        )
+    except SemgrepUnavailableError as exc:
+        print(f"ERROR: {exc}")
+        return 2
     results = orchestrator.run(sample_filter=args.sample)
     reviews = load_reviews(Path(args.review_file).resolve() if args.review_file else None)
     apply_reviews(results, reviews)

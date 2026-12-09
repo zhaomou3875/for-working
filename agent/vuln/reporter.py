@@ -125,6 +125,12 @@ def write_vuln_reports(
         lines.append(f"### `{result.sample_id}` — {result.title}")
         if result.root_cause:
             lines.append(f"- **Root Cause**: {result.root_cause}")
+        if result.poc_generated:
+            lines.append(
+                f"- **Generated PoC**: `{result.generated_poc_fqcn}` "
+                f"(valid on vulnerable baseline: {result.poc_valid_on_vulnerable}, "
+                f"attempts: {result.poc_generation_attempts})"
+            )
         for trace in result.traces:
             status = "PASSED" if trace.passed else f"FAILED at `{trace.stage_reached.value}`"
             lines.append(

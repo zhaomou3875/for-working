@@ -193,7 +193,10 @@ class MavenSandbox:
         cmd.extend(goals)
 
         env = os.environ.copy()
-        env.setdefault("MAVEN_OPTS", "-Dfile.encoding=UTF-8")
+        existing_opts = env.get("MAVEN_OPTS", "").strip()
+        env["MAVEN_OPTS"] = (
+            existing_opts + " -Dfile.encoding=UTF-8 -Duser.language=en -Duser.country=US"
+        ).strip()
 
         try:
             proc = subprocess.run(

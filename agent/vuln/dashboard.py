@@ -306,10 +306,12 @@ function hideTooltip() { document.getElementById('tooltip').style.opacity = '0';
 function renderDumbbell() {
   const svg = document.getElementById('dumbbell');
   const positives = DATA.samples.filter(s => !s.isFalsePositive);
-  const width = 760, height = 320, left = 150, right = 64, top = 26, bottom = 42;
+  const width = 760, left = 150, right = 64, top = 26, bottom = 42;
+  const rowH = Math.max(24, Math.min(40, 280 / Math.max(positives.length, 1)));
+  const height = top + bottom + rowH * positives.length;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   const plotW = width - left - right, plotH = height - top - bottom;
   const x = v => left + (v / 100) * plotW;
-  const rowH = plotH / Math.max(positives.length, 1);
 
   [0, 25, 50, 75, 100].forEach(v => {
     svg.appendChild(el('line', { x1: x(v), x2: x(v), y1: top, y2: top + plotH, stroke: 'var(--grid)', 'stroke-width': 1 }));
@@ -354,11 +356,13 @@ function renderDumbbell() {
 function renderDiffBars() {
   const svg = document.getElementById('diffBars');
   const positives = DATA.samples.filter(s => !s.isFalsePositive);
-  const width = 560, height = 320, left = 150, right = 54, top = 26, bottom = 42;
+  const width = 560, left = 150, right = 54, top = 26, bottom = 42;
+  const rowH = Math.max(24, Math.min(40, 280 / Math.max(positives.length, 1)));
+  const height = top + bottom + rowH * positives.length;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   const plotW = width - left - right, plotH = height - top - bottom;
   const maxVal = Math.max(10, ...positives.map(s => s.diffLines));
   const x = v => left + (v / maxVal) * plotW;
-  const rowH = plotH / Math.max(positives.length, 1);
   const barH = 18;
 
   svg.appendChild(el('line', { x1: left, x2: left, y1: top, y2: top + plotH, stroke: 'var(--axis)', 'stroke-width': 1 }));

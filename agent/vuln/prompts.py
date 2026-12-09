@@ -18,6 +18,7 @@ Hard rules:
 - Preserve the original business behavior for legitimate inputs, including return types and exception semantics.
 - Follow the provided CWE repair template: use its recommended secure APIs and avoid every listed anti-pattern.
 - The file must compile with Java 17 using only the dependencies already present in the project.
+- Include only imports for classes that are actually used. Spring Boot 3 uses the jakarta.* namespace; never import javax.annotation.*.
 - Do not rename the class or package.
 """
 
@@ -76,6 +77,16 @@ def build_initial_prompt(
     return "\n".join(parts)
 
 
+def _clip_previous_patch(previous_patch: str, max_chars: int = 4000) -> str:
+    """限制上一轮补丁长度，避免小上下文本地模型在重试时超出 num_ctx。"""
+    text = previous_patch.strip()
+    if len(text) <= max_chars:
+        return text
+    head = max_chars // 2
+    tail = max_chars // 4
+    return f"{text[:head]}\n... [middle truncated to fit local model context] ...\n{text[-tail:]}"
+
+
 def build_repair_prompt(
     sample: VulnSample,
     alert: VulnAlert,
@@ -99,7 +110,7 @@ def build_repair_prompt(
         "",
         "## Previous Patch (do not repeat its mistake)",
         "```java",
-        previous_patch.strip(),
+        _clip_previous_patch(previous_patch),
         "```",
         "",
         "## Original Vulnerable Source (authoritative baseline)",

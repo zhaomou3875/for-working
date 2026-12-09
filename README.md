@@ -22,7 +22,7 @@ SAST Alert (CWE / file / line / rule)
 [6. 评测报告 + 单页数据看板]
 ```
 
-- **正负样本对照库**：`agent/vuln/data/owasp_java_samples.json` 内置 5 个真漏洞（SQL 注入、路径遍历、SSRF、SpEL 注入、硬编码凭证）+ 2 个扫描器误报负样本。
+- **正负样本对照库**：`agent/vuln/data/owasp_java_samples.json` 内置 7 个样本（5 个真漏洞 + 2 个误报）；`owasp_java_benchmark_v2.json` 扩展为 20 个样本（14 个真漏洞 + 6 个误报），覆盖 CWE-89/22/918/94/798/79/78/502/611/284/327/601/209/117 共 14 类 CWE。
 - **双重防假修复门禁**：修复不仅要求“SAST 不报警”，还必须让原有 JUnit 业务测试全绿、PoC 攻击测试从“可攻破”变为“被拦截”。
 - **验收契约注入**：业务回归与 PoC 攻击测试源码会作为“不可修改的验收契约”进入修复 Prompt，避免模型修复方向偏离真实测试语义。
 - **CWE 分级模板库**：`templates/cwe_rules.json` 按 CWE + 风险等级提供推荐安全 API、反模式约束与验证要求。
@@ -44,18 +44,26 @@ python -m agent.cli --mode vuln --max-retries 3
 # 消融实验：模板引导 vs 裸 Prompt，分别产出独立报告与看板
 python -m agent.cli --mode vuln --max-retries 3 --run-label template
 python -m agent.cli --mode vuln --max-retries 3 --no-templates --run-label baseline
+
+# 20 样本扩展基准（14 个真漏洞 + 6 个误报，需真实模型）
+$env:OPENAI_API_KEY="ollama"
+$env:OPENAI_BASE_URL="http://127.0.0.1:11434/v1"
+$env:LLM_MODEL="qwen3-vl:4b"
+python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --max-retries 3 --run-label ollama_qwen3vl4b_20samples_official
 ```
 
-评测产物：`reports/vuln_eval_report.json`、`reports/vuln_eval_report.md`、`reports/dashboard.html`。
+评测产物：`reports/vuln_eval_report*.json`、`reports/vuln_eval_report*.md`、`reports/dashboard*.html`（`--run-label` 会追加批次后缀）。
 
 ### 评测记录（2026-12-09）
 
-| LLM Backend | Pass@1 | Pass@K | 误报识别率 | 破坏性修复率 | 采纳率 |
+| 配置 | Pass@1 | Pass@K | 误报识别率 | 破坏性修复率 | 采纳率 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Mock（确定性夹具） | 20% | 100% | 100% | 0% | 100% |
-| `qwen3-vl:4b`（本机 Ollama 真实模型） | 80% | 100% | 100% | 0% | 100% |
+| Mock（确定性夹具，7 样本） | 20% | 100% | 100% | 0% | 100% |
+| `qwen3-vl:4b` + CWE 模板检索（7 样本首轮） | 80% | 100% | 100% | 0% | 100% |
+| `qwen3-vl:4b` + CWE 模板检索（20 样本扩展） | 100% | 100% | 100% | 0% | 100% |
+| `qwen3-vl:4b` 裸 Prompt（7 样本消融） | 20% | 20% | 100% | 0% | 42.86% |
 
-真实模型评测使用本机 Ollama 的 `qwen3-vl:4b`，共 7 个样本、12,557 tokens、平均 11.58s/样本；接入更强模型后可直接重跑命令刷新数据。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。
+20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：`reports/vuln_eval_report_ollama_qwen3vl4b_20samples_official.md`；看板：`reports/dashboard_ollama_qwen3vl4b_20samples_official.html`。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 
@@ -100,12 +108,12 @@ Spring Boot Project (pom.xml + src/main/java)
   - `mutation_verifier.py`：轻量级隔离变异测试验证器
   - `llm_client.py`：零依赖 OpenAI 兼容客户端 + 覆盖 5 个类的 `MockLLMClient`
   - `orchestrator.py` & `reporter.py` & `cli.py`：闭环主控、报告生成与命令行入口
-  - `vuln/`：漏洞修复子模块（告警解析、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、评测报告、数据看板）
-- `templates/cwe_rules.json`：风险修复分级模板库（CWE-89 / 22 / 918 / 94 / 798）
+  - `vuln/`：漏洞修复子模块（告警解析、CWE 模板检索、轻量 SAST 复扫、补丁护栏、修复编排、评测报告、数据看板）；`vuln/data/owasp_java_benchmark_v2.json` 为 20 样本扩展基准
+- `templates/cwe_rules.json`：风险修复分级模板库（CWE-89 / 22 / 918 / 94 / 798 / 79 / 78 / 502 / 611 / 284 / 327 / 601 / 209 / 117）
 - `target-java-app/`：内置 **Spring Boot 3.3.5 + Java 17 + Validation + Mockito + MockMvc + JaCoCo 0.8.12** 靶场工程
   - 领域层：`OrderPricingService`、`RetryPolicyEvaluator`、`UserAccountManager`
   - Spring Boot 分层：`BillingApplication`、`OrderController`（`@RestController`）、`OrderApplicationService`（`@Service`）、`OrderRepository`（接口）、`CreateOrderRequest`/`OrderResponse`（DTO）
-  - 安全靶场：`com.example.security` 下 5 个 OWASP 漏洞样本 + 2 个误报负样本，每个样本配业务回归测试与带 `security-poc` 标签的 PoC 攻击测试
+  - 安全靶场：`com.example.security` 下 14 个 OWASP 漏洞样本 + 6 个误报负样本，每个样本配业务回归测试与带 `security-poc` 标签的 PoC 攻击测试；`owasp_java_samples.json` 的 7 样本子集保留给离线 Mock 演示
 - `.claude/skills/vuln-repair/SKILL.md`：可复用的漏洞修复 Agent Skill 规范
 - `.github/workflows/security-verify.yml`：构建、业务回归与漏洞修复基准的 CI 流水线
 - `tests/`：Python 核心模块单元测试

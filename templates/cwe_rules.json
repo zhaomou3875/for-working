@@ -118,9 +118,11 @@
       "anti_patterns": [
         "Keeping the literal as a fallback default",
         "Base64-encoding the literal in the same file",
-        "Committing test secrets that match production format"
+        "Committing test secrets that match production format",
+        "Adding @PropertySource(\"classpath:application.properties\") when the host application does not provide that file",
+        "Importing javax.annotation.* on Spring Boot 3 / Java 17 (the package no longer exists; remove unused imports or use jakarta.annotation)"
       ],
-      "repair_strategy": "Remove the hardcoded literal and resolve the secret from environment/config with fail-fast validation. Preserve a non-blank getSecret() contract.",
+      "repair_strategy": "Remove the hardcoded literal and resolve the secret from the Spring Environment (or System.getenv/System.getProperty) with fail-fast validation. Do not add @PropertySource or assume an application.properties file exists. Keep imports minimal: do not import javax.annotation.PostConstruct at all. Preserve a non-blank getSecret() contract.",
       "business_invariants": [
         "getSecret() returns a non-blank secret of adequate length when configuration is present"
       ],
@@ -128,6 +130,222 @@
         "Source contains no hardcoded secret literal",
         "The known production literal is never returned",
         "Rescan finds no hardcoded credential"
+      ]
+    },
+    {
+      "cwe": "CWE-79",
+      "severity": "High",
+      "title": "Cross-Site Scripting (XSS)",
+      "root_cause": "User-controlled text is concatenated into an HTML response without output encoding.",
+      "recommended_apis": [
+        "org.springframework.web.util.HtmlUtils.htmlEscape (import org.springframework.web.util.HtmlUtils) / OWASP Java Encoder",
+        "Context-aware output encoding (HTML, attribute, JS)",
+        "Content-Security-Policy as defense in depth"
+      ],
+      "anti_patterns": [
+        "String concatenation of raw request data into HTML",
+        "Blacklisting <script> tags only",
+        "Trusting client-side validation"
+      ],
+      "repair_strategy": "Encode the untrusted value with HtmlUtils.htmlEscape before embedding it in the HTML fragment; preserve the surrounding markup.",
+      "business_invariants": [
+        "Plain text comments still render and remain readable",
+        "The outer div markup is preserved"
+      ],
+      "security_checks": [
+        "A <script> payload must be escaped and must not appear as executable markup"
+      ]
+    },
+    {
+      "cwe": "CWE-78",
+      "severity": "Critical",
+      "title": "OS Command Injection",
+      "root_cause": "User-controlled input is concatenated into a shell command string.",
+      "recommended_apis": [
+        "ProcessBuilder with an argument list (no shell)",
+        "Hostname/IP allowlist or strict regex validation",
+        "Avoid sh -c / cmd /c wrappers"
+      ],
+      "anti_patterns": [
+        "String concatenation into Runtime.exec or shell -c command",
+        "Blacklisting semicolons only",
+        "Quoting user input manually"
+      ],
+      "repair_strategy": "Validate the host against a strict allowlist/regex and pass each argument as a separate ProcessBuilder element without a shell.",
+      "business_invariants": [
+        "A valid hostname still produces a ping command containing that host"
+      ],
+      "security_checks": [
+        "Inputs containing ;, $(), backticks or whitespace must be rejected"
+      ]
+    },
+    {
+      "cwe": "CWE-502",
+      "severity": "Critical",
+      "title": "Unsafe Deserialization",
+      "root_cause": "ObjectInputStream.readObject accepts arbitrary serializable classes from untrusted bytes.",
+      "recommended_apis": [
+        "import java.io.ObjectInputFilter;",
+        "ObjectInputFilter.Config.createFilter(\"com.example.security.ObjectDecoder$UserProfile;!*\") returns an ObjectInputFilter",
+        "input.setObjectInputFilter(filter) before readObject",
+        "Avoid Java native serialization for untrusted input",
+        "Use JSON with an explicit schema where possible"
+      ],
+      "anti_patterns": [
+        "Raw ObjectInputStream.readObject on request bytes",
+        "Blacklisting a few gadget class names",
+        "ObjectInputFilter.Config.createFilter().allowOnlyClasses(...).build() — this builder API does not exist in the JDK",
+        "Disabling serialization globally without a migration plan"
+      ],
+      "repair_strategy": "Install an ObjectInputFilter that allows only the expected application class(es) and rejects everything else before readObject executes. Add import java.io.ObjectInputFilter. Exact pattern for this class: ObjectInputFilter filter = ObjectInputFilter.Config.createFilter(\"com.example.security.ObjectDecoder$UserProfile;!*\"); input.setObjectInputFilter(filter);",
+      "business_invariants": [
+        "A serialized UserProfile can still be decoded and its name read"
+      ],
+      "security_checks": [
+        "An unknown gadget class must be rejected before its readObject hook executes"
+      ]
+    },
+    {
+      "cwe": "CWE-611",
+      "severity": "High",
+      "title": "XML External Entity (XXE)",
+      "root_cause": "The XML parser allows DOCTYPE declarations and external entity resolution.",
+      "recommended_apis": [
+        "factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)",
+        "Disable external-general-entities and external-parameter-entities",
+        "setXIncludeAware(false) and setExpandEntityReferences(false)"
+      ],
+      "anti_patterns": [
+        "Default DocumentBuilderFactory configuration",
+        "Only blocking a single entity keyword",
+        "Inventing non-existent feature names such as allow-external-xml-entities; only use the standard settings above",
+        "Allowlisting schemes after the parser already resolved the entity"
+      ],
+      "repair_strategy": "Disable DOCTYPE and external entities on the DocumentBuilderFactory before creating the parser. Use exactly these standard settings: disallow-doctype-decl=true, external-general-entities=false, external-parameter-entities=false, setXIncludeAware(false), setExpandEntityReferences(false).",
+      "business_invariants": [
+        "A simple XML document with a username element still parses correctly"
+      ],
+      "security_checks": [
+        "A DOCTYPE external entity pointing at a local file must not return file contents"
+      ]
+    },
+    {
+      "cwe": "CWE-284",
+      "severity": "High",
+      "title": "Improper Access Control / IDOR",
+      "root_cause": "An object lookup trusts a caller-supplied identifier without verifying that the caller owns the object.",
+      "recommended_apis": [
+        "Explicit owner/tenant check before returning the object",
+        "Server-side authorization policy",
+        "Deny by default"
+      ],
+      "anti_patterns": [
+        "Trusting an orderId from the request without ownership check",
+        "Hiding IDs in the UI as the only protection",
+        "Returning 404 only after exposing data"
+      ],
+      "repair_strategy": "Compare the stored owner with the authenticated requester and throw SecurityException on mismatch.",
+      "business_invariants": [
+        "The owner can still read the order",
+        "Unknown orders still raise IllegalArgumentException"
+      ],
+      "security_checks": [
+        "A different requester must be denied access to the order"
+      ]
+    },
+    {
+      "cwe": "CWE-327",
+      "severity": "High",
+      "title": "Use of a Broken or Risky Cryptographic Algorithm",
+      "root_cause": "Passwords are hashed with MD5, a fast and collision-prone algorithm.",
+      "recommended_apis": [
+        "SHA-256 or stronger for non-password digests",
+        "bcrypt / Argon2 / PBKDF2 for passwords",
+        "MessageDigest.getInstance(\"SHA-256\")"
+      ],
+      "anti_patterns": [
+        "MD5 or SHA-1 for security-sensitive hashing",
+        "Plain or reversible encoding of passwords",
+        "A single fast hash without salt for password storage"
+      ],
+      "repair_strategy": "Replace MD5 with SHA-256 (or a password-specific KDF) while keeping a deterministic hash contract.",
+      "business_invariants": [
+        "The same input still produces the same hash",
+        "The hash remains non-blank"
+      ],
+      "security_checks": [
+        "The output must not be a 32-character MD5 hex digest"
+      ]
+    },
+    {
+      "cwe": "CWE-601",
+      "severity": "Medium",
+      "title": "Open Redirect",
+      "root_cause": "A user-controlled redirect target is returned without restricting it to a local relative path.",
+      "recommended_apis": [
+        "Allow only paths beginning with a single '/'",
+        "Reject scheme-relative '//host' and absolute URLs",
+        "Throw java.lang.SecurityException (no import needed) for rejected targets",
+        "Map allowed destinations through an enum or server-side table"
+      ],
+      "anti_patterns": [
+        "Returning a request parameter as the redirect target",
+        "Blacklisting only 'http://'",
+        "Importing java.security.SecurityException (does not exist; SecurityException is in java.lang)",
+        "Trusting a Referer header"
+      ],
+      "repair_strategy": "Allow only a single-slash relative path and reject absolute or protocol-relative URLs. Do not use java.net.URL for validation; the exact check is: if (!target.startsWith(\"/\") || target.startsWith(\"//\")) { throw new SecurityException(\"Invalid redirect target\"); } return target;",
+      "business_invariants": [
+        "A normal internal path such as /dashboard still works"
+      ],
+      "security_checks": [
+        "External https:// and //host redirects must throw SecurityException"
+      ]
+    },
+    {
+      "cwe": "CWE-209",
+      "severity": "Medium",
+      "title": "Generation of Error Message Containing Sensitive Information",
+      "root_cause": "Exception class names and messages are returned directly to the client.",
+      "recommended_apis": [
+        "Return a generic user-facing error message",
+        "Log detailed exceptions server-side with a correlation ID",
+        "Separate internal diagnostics from API responses"
+      ],
+      "anti_patterns": [
+        "getClass().getName() + getMessage() in the response",
+        "Stack traces in JSON error bodies",
+        "Echoing SQL or file paths"
+      ],
+      "repair_strategy": "Return a constant generic message and keep exception details out of the response.",
+      "business_invariants": [
+        "A non-blank error response is still returned"
+      ],
+      "security_checks": [
+        "The response must not contain java., Exception or the original message"
+      ]
+    },
+    {
+      "cwe": "CWE-117",
+      "severity": "Medium",
+      "title": "Improper Output Neutralization for Logs (Log Injection)",
+      "root_cause": "User input is written into a log line without removing CR/LF, allowing forged log entries.",
+      "recommended_apis": [
+        "Replace CR/LF with a safe marker before logging",
+        "Structured logging with parameterized fields",
+        "Central log sanitization"
+      ],
+      "anti_patterns": [
+        "String concatenation of raw request data into logs",
+        "Only trimming spaces",
+        "Relying on the log viewer to escape newlines"
+      ],
+      "repair_strategy": "Sanitize username by replacing CR and LF before appending it to the audit line.",
+      "business_invariants": [
+        "A normal username still appears in one audit line"
+      ],
+      "security_checks": [
+        "A username containing a newline must not create a second forged log line"
       ]
     }
   ]

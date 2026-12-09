@@ -41,6 +41,15 @@ $env:LLM_MODEL="deepseek-chat"
 python -m agent.cli --mode vuln --max-retries 3
 ```
 
+20-sample extended benchmark (14 vulnerable + 6 false positives; real model only, because mock fixtures cover the original 7-sample set):
+
+```powershell
+$env:OPENAI_API_KEY="ollama"
+$env:OPENAI_BASE_URL="http://127.0.0.1:11434/v1"
+$env:LLM_MODEL="qwen3-vl:4b"
+python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v2.json --max-retries 3 --run-label ollama_qwen3vl4b_20samples_official
+```
+
 Outputs:
 
 - `reports/vuln_eval_report.json` — machine-readable metrics and per-attempt traces
@@ -64,6 +73,7 @@ Outputs:
 - The target CWE must be absent from the rescan output.
 - PoC tests must pass after the repair.
 - A false-positive sample must be left unchanged and return `NO_ACTION_NEEDED`.
+- Business and PoC test sources are injected into the repair prompt as immutable acceptance contracts; never modify or weaken them to make a repair pass.
 
 ## Key files
 

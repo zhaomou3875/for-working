@@ -11,7 +11,10 @@ from typing import Protocol
 
 from agent.config import AgentConfig
 
-JAVA_CODE_BLOCK_RE = re.compile(r"```(?:java)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+FENCE_LINE_RE = re.compile(r"(?m)^\s*```[A-Za-z0-9_-]*\s*$")
+JAVA_DECLARATION_RE = re.compile(
+    r"(?m)^\s*(?:package\s+[\w.]+\s*;|import\s+[\w.*]+\s*;|(?:public\s+)?(?:final\s+|abstract\s+)?(?:class|interface|enum|record)\s+\w+)"
+)
 
 
 @dataclass
@@ -31,11 +34,19 @@ class LLMClient(Protocol):
 
 
 def extract_java_code(raw_text: str) -> str:
-    """剥离大模型可能附带的 Markdown 代码围栏，返回纯 Java 源码。"""
-    match = JAVA_CODE_BLOCK_RE.search(raw_text)
-    if match:
-        return match.group(1).strip() + "\n"
-    return raw_text.strip() + "\n"
+    """剥离大模型可能附带的 Markdown 代码围栏与说明文字，返回纯 Java 源码。"""
+    text = raw_text.strip()
+    if "```" in text:
+        text = FENCE_LINE_RE.sub("", text).strip()
+
+    declaration = JAVA_DECLARATION_RE.search(text)
+    if declaration and declaration.start() > 0:
+        text = text[declaration.start():]
+
+    last_brace = text.rfind("}")
+    if last_brace != -1:
+        text = text[: last_brace + 1]
+    return text.strip() + "\n"
 
 
 class OpenAICompatibleClient:

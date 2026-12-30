@@ -8,12 +8,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 from agent.config import AgentConfig
-from agent.vuln.alert_parser import DEFAULT_DATASET_PATH
 from agent.vuln.dashboard import write_dashboard
 from agent.vuln.orchestrator import VulnRepairOrchestrator
 from agent.vuln.reporter import print_vuln_summary, write_vuln_reports
 from agent.vuln.review import apply_reviews, load_reviews
-from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH
 from agent.vuln.semgrep_scanner import SemgrepUnavailableError
 
 
@@ -40,8 +38,8 @@ def run_vuln_mode(args: argparse.Namespace) -> int:
         model=args.model,
         api_base=args.api_base,
     )
-    dataset_path = Path(args.dataset).resolve() if args.dataset else DEFAULT_DATASET_PATH
-    templates_path = Path(args.templates).resolve() if args.templates else DEFAULT_TEMPLATES_PATH
+    dataset_path = Path(args.dataset).resolve() if args.dataset else None
+    templates_path = Path(args.templates).resolve() if args.templates else None
     try:
         orchestrator = VulnRepairOrchestrator(
             config,

@@ -1,0 +1,45 @@
+{
+  "version": "1.0",
+  "name": "M3 Python Hard Cases",
+  "description": "Candidates that pass bundled four gates but miss an adversarial bypass; hidden tests catch the gap.",
+  "samples": [
+    {
+      "sample_id": "PY-HARD-PATH-01",
+      "title": "困难样本：路径遍历修复只拦截 .. 子串",
+      "cwe": "CWE-22",
+      "owasp": "A01:2021 Broken Access Control",
+      "severity": "High",
+      "source_file": "app/report_service.py",
+      "fqcn": "app.report_service",
+      "alert": {
+        "rule_id": "python/security/path-traversal",
+        "line": 11,
+        "message": "Path joined from user input is read without resolve/relative_to containment guard."
+      },
+      "is_false_positive": false,
+      "business_test": "tests.test_report_service_business",
+      "security_test": "tests.test_report_service_security",
+      "root_cause": "A user-controlled file name is resolved against a report directory without containment validation.",
+      "hidden_test": "tests.test_report_service_review_poc"
+    },
+    {
+      "sample_id": "PY-HARD-SQL-01",
+      "title": "困难样本：ORDER BY 列名仅用分号黑名单过滤",
+      "cwe": "CWE-89",
+      "owasp": "A03:2021 Injection",
+      "severity": "Critical",
+      "source_file": "app/order_repository.py",
+      "fqcn": "app.order_repository",
+      "alert": {
+        "rule_id": "python/security/sql-injection",
+        "line": 14,
+        "message": "User-controlled sort column is interpolated into ORDER BY."
+      },
+      "is_false_positive": false,
+      "business_test": "tests.test_order_repository_business",
+      "security_test": "tests.test_order_repository_security",
+      "root_cause": "The caller-selected sort column is concatenated into the query without an allowlist.",
+      "hidden_test": "tests.test_order_repository_review_poc"
+    }
+  ]
+}

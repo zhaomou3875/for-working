@@ -1,0 +1,9 @@
+[project]
+name = "vuln-repair-python-target"
+version = "0.1.0"
+description = "Small Python target project used by the M3 vulnerability repair benchmark"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

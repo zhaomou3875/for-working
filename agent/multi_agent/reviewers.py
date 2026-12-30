@@ -37,7 +37,8 @@ _REVIEWER_SPECS: tuple[ReviewerSpec, ...] = (
             "Focus: Does the candidate actually eliminate the root cause of the reported CWE, or does it only silence "
             "the scanner? Look for alternate payloads, missing canonicalization/validation, weak allowlists, incomplete "
             "sanitization, swapped security context, and security control regressions. If you can prove a remaining "
-            "bypass, provide a JUnit 5 security_test that fails on the candidate and passes on a correct repair."
+            "bypass, provide an executable security_test for the project's test framework that fails on the candidate "
+            "and passes on a correct repair."
         ),
         system_prompt=(
             _COMMON_REVIEW_RULES
@@ -48,10 +49,10 @@ _REVIEWER_SPECS: tuple[ReviewerSpec, ...] = (
         name="regression_compatibility",
         title="Regression & Compatibility Reviewer",
         focus=(
-            "Focus: Does the candidate preserve public/protected method signatures, exception semantics, return values "
-            "and behavior for legitimate inputs? Look for edge cases not covered by the existing business test. If you "
-            "find a concrete regression, provide a JUnit 5 regression_test that fails on the candidate and passes on a "
-            "correct repair."
+            "Focus: Does the candidate preserve public API signatures, exception semantics, return values and behavior "
+            "for legitimate inputs? Look for edge cases not covered by the existing business test. If you find a "
+            "concrete regression, provide an executable regression_test for the project's test framework that fails on "
+            "the candidate and passes on a correct repair."
         ),
         system_prompt=(
             _COMMON_REVIEW_RULES
@@ -63,8 +64,8 @@ _REVIEWER_SPECS: tuple[ReviewerSpec, ...] = (
         title="Adversarial PoC Reviewer",
         focus=(
             "Focus: Act as an attacker against the candidate patch. Construct a concrete malicious input or sequence that "
-            "still bypasses the fix. Prefer an executable JUnit 5 security_test that fails on the candidate and passes on "
-            "a correct repair. If you cannot construct a bypass, return {\"findings\": []}."
+            "still bypasses the fix. Prefer an executable security_test for the project's test framework that fails on "
+            "the candidate and passes on a correct repair. If you cannot construct a bypass, return {\"findings\": []}."
         ),
         system_prompt=(
             _COMMON_REVIEW_RULES

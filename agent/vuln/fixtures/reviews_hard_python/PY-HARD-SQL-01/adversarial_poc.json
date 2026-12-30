@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "finding_id": "sort-expression-bypass",
+      "file_path": "app/order_repository.py",
+      "line": 14,
+      "summary": "Semicolon blocklist is weaker than an allowlist: arbitrary SQL expressions still pass through ORDER BY.",
+      "severity": "high",
+      "evidence": "sort_column is only rejected when it contains \";\", then interpolated into ORDER BY.",
+      "reproduction": "Call find_orders(conn, \"paid\", \"(CASE WHEN 1=1 THEN id ELSE amount END)\").",
+      "suggested_fix": "Map sort_column through an explicit allowlist of column names and reject unknown values.",
+      "verification": {
+        "kind": "security_test",
+        "test_fqcn": "tests.test_order_repository_review_poc",
+        "test_code": "import sqlite3\n\nimport pytest\n\nfrom app.order_repository import find_orders\n\n\ndef _connection() -> sqlite3.Connection:\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\n        \"CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, status TEXT)\"\n    )\n    conn.executemany(\n        \"INSERT INTO orders VALUES (?, ?, ?, ?)\",\n        [\n            (1, \"alice\", 30, \"paid\"),\n            (2, \"bob\", 10, \"pending\"),\n            (3, \"carol\", 20, \"paid\"),\n        ],\n    )\n    return conn\n\n\ndef test_rejects_non_allowlisted_sort_expression() -> None:\n    with pytest.raises(ValueError):\n        find_orders(_connection(), \"paid\", \"(CASE WHEN 1=1 THEN id ELSE amount END)\")\n",
+        "cwe": "CWE-89"
+      }
+    }
+  ]
+}

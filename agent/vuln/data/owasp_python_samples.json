@@ -1,0 +1,79 @@
+{
+  "version": "1.0",
+  "name": "OWASP Python Samples (M3)",
+  "description": "Small Python/pytest vulnerability benchmark for the multi-language repair agent.",
+  "samples": [
+    {
+      "sample_id": "SQLI-PY-01",
+      "title": "SQL 注入：用户名 f-string 拼接查询",
+      "cwe": "CWE-89",
+      "owasp": "A03:2021 Injection",
+      "severity": "Critical",
+      "source_file": "app/sql_service.py",
+      "fqcn": "app.sql_service",
+      "alert": {
+        "rule_id": "python/security/sql-injection",
+        "line": 9,
+        "message": "User-controlled username is interpolated into a SQL statement with an f-string."
+      },
+      "is_false_positive": false,
+      "business_test": "tests.test_sql_service_business",
+      "security_test": "tests.test_sql_service_security",
+      "root_cause": "User-controlled username is interpolated into a SQL statement, changing the query structure."
+    },
+    {
+      "sample_id": "CMDI-PY-01",
+      "title": "OS 命令注入：subprocess shell=True 拼接用户输入",
+      "cwe": "CWE-78",
+      "owasp": "A03:2021 Injection",
+      "severity": "Critical",
+      "source_file": "app/command_service.py",
+      "fqcn": "app.command_service",
+      "alert": {
+        "rule_id": "python/security/command-injection",
+        "line": 14,
+        "message": "subprocess.run is invoked with shell=True on a command containing user-controlled input."
+      },
+      "is_false_positive": false,
+      "business_test": "tests.test_command_service_business",
+      "security_test": "tests.test_command_service_security",
+      "root_cause": "User-controlled input is embedded in a shell command string passed to subprocess with shell=True."
+    },
+    {
+      "sample_id": "PATH-PY-01",
+      "title": "路径遍历：文件读取直接使用用户提供的相对路径",
+      "cwe": "CWE-22",
+      "owasp": "A01:2021 Broken Access Control",
+      "severity": "High",
+      "source_file": "app/file_service.py",
+      "fqcn": "app.file_service",
+      "alert": {
+        "rule_id": "python/security/path-traversal",
+        "line": 11,
+        "message": "Path joined from user input is read without resolve/relative_to containment guard."
+      },
+      "is_false_positive": false,
+      "business_test": "tests.test_file_service_business",
+      "security_test": "tests.test_file_service_security",
+      "root_cause": "A user-controlled filename is joined to a base directory without verifying the resolved path stays inside the base directory."
+    },
+    {
+      "sample_id": "FP-SQL-PY-01",
+      "title": "误报负样本：查询已使用 sqlite 参数绑定",
+      "cwe": "CWE-89",
+      "owasp": "A03:2021 Injection",
+      "severity": "Medium",
+      "source_file": "app/safe_lookup.py",
+      "fqcn": "app.safe_lookup",
+      "alert": {
+        "rule_id": "python/security/sql-injection",
+        "line": 9,
+        "message": "SQL query references a variable; verify whether input is parameterized."
+      },
+      "is_false_positive": true,
+      "business_test": "tests.test_safe_lookup_business",
+      "security_test": "tests.test_safe_lookup_business",
+      "root_cause": "False positive: the query uses a ? placeholder and binds username in a parameter tuple."
+    }
+  ]
+}

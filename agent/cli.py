@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--project",
         type=Path,
         default=Path("target-java-app"),
-        help="Path to the target Maven Java project (default: target-java-app)",
+        help="Path to the target project (Maven Java default: target-java-app; Python/pytest: target-python-app)",
     )
     parser.add_argument(
         "--class",
@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--generate-poc",
         action="store_true",
-        help="Vulnerability mode only: generate a JUnit 5 PoC with the LLM and validate it fails on the vulnerable baseline",
+        help="Vulnerability mode only: generate a framework-appropriate PoC (JUnit 5 or pytest) with the LLM and validate it fails on the vulnerable baseline",
     )
     parser.add_argument(
         "--run-label",

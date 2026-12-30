@@ -1,14 +1,14 @@
 # Java & Spring Boot Verify Agent 项目说明
 
-> 版本：2026-12-30（含 M2 多 Agent 协同审查扩展）  
-> 定位：面向安全研发场景的 Java / Spring Boot 漏洞修复与确定性验证闭环系统  
+> 版本：2026-12-30（含 M2 多 Agent 协同审查与 M3 Python/pytest 多语言扩展）  
+> 定位：面向安全研发场景的 Java / Spring Boot 与 Python 漏洞修复、确定性验证闭环系统  
 > 仓库：https://github.com/zhaomou3875/for-working
 
 ---
 
 ## 1. 项目概述
 
-本项目是一个 **Python 调度 + Java / Spring Boot / Maven 确定性沙箱验证** 的研发工具，包含两条相互独立但共享底层验证能力的流水线：
+本项目是一个 **Python 调度 + Java/Maven 与 Python/pytest 确定性沙箱验证** 的研发工具，包含两条相互独立但共享底层验证能力的流水线：
 
 1. **`test` 模式**：面向 AI 生成的 Java 单元测试，做编译、执行、防“假通过”和变异测试验证。
 2. **`vuln` 模式**：面向 SAST 漏洞告警，完成漏洞修复、补丁生成和多门禁复扫验证。
@@ -390,9 +390,10 @@ Prompt 会携带：
 
 ### 7.3 测试
 
-- Python 单元测试：39 个，覆盖 SARIF 解析、Semgrep 适配、PoC 生成、补丁护栏、规则模板、审查回填等模块
-- Java 测试：完整 Maven 测试套件通过
-- Semgrep 规则：14 条规则配置校验通过
+- Python 单元测试：141 项通过（含 35 个子测试），覆盖 Java/Python 适配器、多 Agent 审查与 Verifier、SARIF 解析、内置/Semgrep 复扫、PoC 生成、补丁护栏、规则模板与 M3 基准
+- Python 靶场测试：`target-python-app` 业务回归测试 9 项通过；安全测试在漏洞基线上失败、修复后通过
+- Java 测试：完整 Maven 测试套件通过；Java 标准 Mock 与困难样本基准指标在 M3 后保持不变
+- Semgrep 规则：Java 14 类与 Python 3 类规则配置校验通过
 - GitHub Actions：工作流 YAML 校验通过
 
 ---
@@ -453,6 +454,8 @@ python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project ta
 ### 8.8 运行测试
 
 ```powershell
+python -m pytest -q
+# 或与 CI 一致的 unittest discovery
 python -m unittest discover -s tests -v
 ```
 
@@ -467,11 +470,14 @@ python -m unittest discover -s tests -v
 │   ├── llm_client.py              # OpenAI 兼容客户端与 Mock 客户端
 │   ├── maven_sandbox.py           # Maven 编译 / 测试 / Surefire / JaCoCo 解析
 │   ├── orchestrator.py            # test 模式闭环
+│   ├── adapters/                  # 语言适配器（JavaMavenAdapter / PythonPytestAdapter / PythonPytestSandbox）
+│   ├── multi_agent/               # 并行审查 Agent、确定性 FindingVerifier、统一修复 Prompt
 │   └── vuln/
 │       ├── alert_parser.py        # 样本告警解析
 │       ├── sarif_parser.py        # SARIF 2.1.0 解析
 │       ├── semgrep_scanner.py     # 真实 Semgrep CLI 复扫适配
-│       ├── security_scanner.py    # 内置轻量 SAST 规则
+│       ├── security_scanner.py    # Java 内置轻量 SAST 规则
+│       ├── python_security_scanner.py  # Python 内置轻量 SAST 规则
 │       ├── rule_templates.py      # CWE 模板检索
 │       ├── prompts.py             # 修复 Prompt 构造
 │       ├── patch_guard.py         # 补丁护栏
@@ -480,11 +486,14 @@ python -m unittest discover -s tests -v
 │       ├── reporter.py            # 评测报告
 │       ├── dashboard.py           # 零依赖 HTML 看板
 │       ├── review.py              # 人工采纳回填
-│       └── data/                  # 7 样本与 20 样本清单
+│       └── data/                  # Java 7/20 样本、Python 标准与困难样本清单
 ├── templates/
-│   ├── cwe_rules.json             # 14 类 CWE 修复模板
-│   └── semgrep_rules.yml          # 14 条离线 Semgrep 规则
+│   ├── cwe_rules.json             # Java 14 类 CWE 修复模板
+│   ├── cwe_rules_python.json      # Python 3 类 CWE 修复模板
+│   ├── semgrep_rules.yml          # Java 14 条离线 Semgrep 规则
+│   └── semgrep_python_rules.yml   # Python 3 条离线 Semgrep 规则
 ├── target-java-app/               # Spring Boot 3.3.5 + Java 17 靶场工程
+├── target-python-app/             # Python 3.12 + pytest 靶场工程
 ├── tests/                         # Python 单元测试
 ├── docs/                          # 评测报告、看板、项目说明
 ├── action.yml                     # GitHub composite action
@@ -574,7 +583,7 @@ flowchart LR
   对 `sast_rule`：调用 `adapter.run_sast()` 复现目标 CWE/规则，命中 → `verified`，否则 `rejected`。没有任何可执行证据的发现保持 `advisory`。
 - `agent/multi_agent/prompts.py`：`build_review_prompt` 构造审查输入；`build_review_fix_prompt` 将本轮所有 `verified` 问题合并成统一修复 Prompt，连同验证失败详情、原漏洞基线、当前候选与验收测试一起交给模型。
 - `agent/vuln/state.py`：`RepairState` 是轮次之间共享的唯一黑板，保存 `round`、`candidate_diff`、`gate_results`、`verified_issues`、`advisory_notes`、`rejected_findings`、`budget_left`；`ReviewFinding` 带 `status`（`verified`/`advisory`/`rejected`）、`verification_kind`、`verdict_reason` 等字段。
-- `agent/adapters/`（M1 抽取）：`LanguageAdapter` 定义 `detect` / `compile_or_syntax_check` / `run_tests` / `run_sast` / `run_poc` / `sandbox` 六个方法，`JavaMavenAdapter` 是当前实现；Verifier 只依赖该抽象，为后续 Python 适配器保留扩展点。
+- `agent/adapters/`（M1 抽取，M3 扩展）：`LanguageAdapter` 定义 `detect` / `compile_or_syntax_check` / `run_tests` / `run_sast` / `run_poc` / `sandbox` 六个方法；现有 `JavaMavenAdapter` 与 `PythonPytestAdapter` 两个实现，Verifier/审查/修复编排只依赖该抽象与 `LanguageProfile`。
 - `agent/vuln/orchestrator.py`：在四重门禁全部通过后运行审查面板与 Verifier；若存在 `verified` 问题，当前候选记为 `stage_reached=review_verification`（`passed=False`），进入统一修复分支；预算耗尽仍存在 `verified` 问题时标记 `needs_human=True` 并回滚基线；否则记录 `PASSED`（可附带 `advisory`/`rejected` 统计）。`review_rounds`、`review_findings`、`review_agent_errors`、`repair_state` 写入评测结果。
 - `agent/vuln/reporter.py` / `dashboard.py`：汇总 `review_rounds_total`、`review_total_findings`、三态计数、`needs_human_count`、每个审查 Agent 的 `proposed/verified/advisory/rejected/precision_pct`，并在 Markdown 报告、终端摘要与看板中展示。
 
@@ -612,6 +621,95 @@ flowchart LR
 
 ---
 
+## 13. M3 Python / pytest 多语言扩展
+
+### 13.1 目标与设计取舍
+
+M1 的 `LanguageAdapter` 与 M2 的多 Agent 审查/Verifier 只有在接入第二种真实语言后才能证明不是“Java 专用重构”。M3 的目标是：**保持同一套修复闭环、同一套四重门禁语义、同一套审查与 Verifier 边界，只替换语言适配层和语言相关 Prompt/模板**。
+
+不把 Python 简化成“只跑一条 pytest 命令”的原因：
+
+- Python 没有编译阶段，但语法错误需要在验证前拦截；`ast.parse` 语法检查与运行测试分离，保持门禁分层。
+- pytest 的 collection/import 错误在 JUnit XML 里同样显示为 `<error>`；若不区分，审查 Agent 写一个导入不存在模块的测试就能伪造 `verified`。M3 在解析层标记 `CollectionError`，Verifier 明确拒绝。
+- 不同语言的测试引用形态不同：Java 是 `com.example.XxxReviewTest`，Python 是 `tests.test_xxx_review_test` 或 `tests/test_xxx.py`。适配器负责归一化/推断，Verifier 只保留通用点分引用校验与路径穿越防护。
+- CWE 修复模板必须跟语言匹配：同样的 CWE-89，Java 推荐 `PreparedStatement`，Python 推荐 `sqlite3.Connection.execute(?, params)` 与 `ORDER BY` 白名单。
+
+### 13.2 组件变化
+
+- **`agent/adapters/python_sandbox.py`**：`PythonPytestSandbox` 提供：
+  - `syntax_check()`：子进程用 `ast.parse` 逐文件检查（排除 `.venv`、`__pycache__` 等），返回现有 `CompileErrorDetail` 结构；
+  - `run_test()`：以 `sys.executable -m pytest --junitxml=...` 运行指定测试文件，解析 `<failure>`/`<error>` 为 `TestFailureDetail`，禁用 pytest cache 并设置 `PYTHONDONTWRITEBYTECODE=1` 避免污染靶场；
+  - `parse_pytest_junit_failures()`：把 collection failure 标记为 `CollectionError`。
+- **`agent/adapters/python_pytest.py`**：`PythonPytestAdapter` 实现六个接口方法，提供：
+  - `detect()`：`pyproject.toml` 或 `pytest.ini`；
+  - 内置 `PythonSecurityScanner` 与可选真实 `SemgrepScanner`（默认规则 `templates/semgrep_python_rules.yml`）；
+  - `PYTHON_LANGUAGE_PROFILE`（修复系统提示词、pytest 审查契约、统一修复输出格式）与 `PYTHON_POC_PROFILE`（pytest PoC 路径、dotted 引用、契约模板）；
+  - `normalize_test_reference()`、`infer_test_reference()`、`extract_source_code()`（用 `extract_python_code` 按 `python` 围栏提取，避免 Java `extract_java_code` 按 `}` 截断 Python 代码）与 `patch_guard_issues()`（调用 `check_python_patch`）。
+- **`agent/adapters/__init__.py`**：`create_adapter()` 按项目文件自动路由 Java/Python，未知项目抛出明确错误；`orchestrator` 默认使用它。
+- **语言无关 Prompt**：`agent/adapters/base.py` 定义 `LanguageProfile`，`agent/vuln/prompts.py` 与 `agent/multi_agent/prompts.py` 按 profile 选择代码围栏、语言标签、审查规则与统一修复指令；`ReviewerSpec` 的焦点描述改为框架中立的 “executable security_test for the project's test framework”。
+- **Verifier 的 Python 路径**：`FindingVerifier` 通过适配器完成引用归一化、测试路径定位与 pytest 执行；`CollectionError` 被拒为 “failed to collect or import”，不会触发统一修复；临时测试文件无论成败都会清理，已有测试文件不覆盖。
+- **Python 专用资产**：
+  - `agent/vuln/python_security_scanner.py`：内置 CWE-89/78/22 规则；
+  - `templates/cwe_rules_python.json`：CWE-89/78/22 的 Python 修复模板；
+  - `templates/semgrep_python_rules.yml`：真实 Semgrep 的 Python 规则；
+  - `target-python-app/`：`sql_service.py`、`command_service.py`、`file_service.py`、`safe_lookup.py`、`report_service.py`、`order_repository.py` 与对应 pytest 业务/安全测试；
+  - `agent/vuln/data/owasp_python_samples.json`（3 真漏洞 + 1 误报）与 `m3_hard_cases.json`（2 困难样本）；
+  - `agent/vuln/fixtures/baseline_python/`、`mock_python/`、`reviews_python/`、`mock_hard_python/`、`reviews_hard_python/`、`hidden_tests_python/`。
+- **默认资产按语言选择**：`VulnRepairOrchestrator` 在未显式传入路径时，根据适配器语言自动选择 Python 数据集、模板、基线夹具、Mock 夹具与审查夹具；`--project target-python-app --mock` 即可离线运行，无需额外参数。
+
+### 13.3 Python 标准 4 样本结果（Mock）
+
+| 配置 | Pass@1 | Pass@K | 误报识别 | 破坏性修复率 | 复扫消警率 | 采纳率 | 平均尝试 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 单 Agent（4 样本） | 1/3 (33.33%) | 3/3 (100%) | 1/1 (100%) | 0% | 100% | 100% | 1.67 |
+| 多 Agent（4 样本） | 1/3 (33.33%) | 3/3 (100%) | 1/1 (100%) | 0% | 100% | 100% | 1.67 |
+
+- 单 Agent：`SQLI-PY-01` 首轮仅做单引号替换、仍被内置/Semgrep 规则命中，第二轮改为参数化查询通过；`CMDI-PY-01` 首轮保留 `shell=True` 被复扫拦截，第二轮改为 `subprocess.run([sys.executable, ...])` 通过；`PATH-PY-01` 首轮加入 `resolve()` + `relative_to()` 通过；`FP-SQL-PY-01` 返回 `NO_ACTION_NEEDED`。
+- 多 Agent Mock：3 个正样本通过门禁后触发 3 轮审查，`regression_compatibility` 给出 1 条缺少可执行复现的 advisory 建议，Verifier 保持其为 advisory，不阻塞接受；离线夹具不消耗真实审查 Token。
+
+### 13.4 Python 困难样本：单 Agent 四门禁 vs 多 Agent 协同
+
+| 模式 | 四重门禁通过 | 隐藏 PoC 通过 | 有效修复（门禁 + 隐藏 PoC） | 平均尝试 | 审查轮次 | 审查发现 V/A/R | Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 单 Agent（builtin / semgrep） | 2/2 | 0/2 | 0/2 | 1.0 | 0 | 0/0/0 | 1,896 |
+| 多 Agent（builtin / semgrep） | 2/2 | 2/2 | 2/2 | 2.0 | 4 | 2/0/2 | 4,473 |
+
+- `PY-HARD-PATH-01`：候选补丁用 `".." in name` 做黑名单并调用 `resolve()`，骗过业务测试、`../secret.txt` PoC 与内置/Semgrep 复扫（内置规则将 `resolve()` 视为已有路径处理），但绝对路径仍可读取基础目录外文件；`security_semantic` 给出 pytest 复现测试，Verifier 在当前候选上真实执行失败 → `verified` → 统一修复补上 `target.relative_to(base)`。
+- `PY-HARD-SQL-01`：候选补丁参数化 `status`，但对 `sort_column` 只用 `";" in sort_column` 黑名单，并用 `" ".join(["ORDER BY", sort_column])` 拼接规避单行规则，骗过业务测试、分号 PoC 与复扫；`adversarial_poc` 给出 `(CASE WHEN 1=1 THEN id ELSE amount END)` 的 pytest 复现测试，Verifier 运行后候选接受了非法表达式而失败 → `verified` → 统一修复改为 `ALLOWED_SORT_COLUMNS` 白名单映射。
+- 第二轮审查中，修复后的候选让同一复现测试通过，Verifier 判 `rejected` 并清理临时测试文件。内置规则与真实 Semgrep 引擎结果一致；`agent/vuln/m2_benchmark.py` 已按适配器语言自动选择基线目录与隐藏测试文件扩展名，Python 报告落盘为 `reports/m3_single_vs_multi_python*.json/.md`。
+
+### 13.5 真实模型 Python 4 样本记录（2026-12-30）
+
+本机 Ollama `qwen3-vl:4b` + 内置复扫引擎：
+
+| 配置 | Pass@1 | Pass@K | 误报识别 | 审查轮次 | 审查发现 V/A/R | Tokens | 成本估算 | 平均耗时 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 单 Agent 基线 | 2/3 (66.67%) | 3/3 | 1/1 | 0 | 0/0/0 | 5,162 | $0.000924 | 12.69s |
+| 多 Agent 审查 | 3/3 (100%) | 3/3 | 1/1 | 3 | 0/0/0 | 17,042 | $0.002714 | 7.57s |
+
+单 Agent 的 `SQLI-PY-01` 首轮生成未闭合三引号，被 Python 语法检查拦截并反馈精确行号，第二轮改为参数化查询通过；多 Agent 同次运行首轮全部通过，反映 4B 模型输出随机性。3 个正样本共触发 3 轮审查（9 次审查调用），4B 审查 Agent 全部返回 `{"findings": []}`，未误触发统一修复；Token 约为单 Agent 的 3.3 倍。与 M2 的结论一致：**小模型审查偏保守，多 Agent “抓住四门禁漏检”的直接证据来自确定性困难样本对比（由真实 pytest 执行 Verifier）**。
+
+### 13.6 回归与边界
+
+- Python 全量单元测试：`python -m pytest -q` 共 141 项测试（含 M3 新增 39 项及子测试）全部通过；`target-python-app` 业务测试与安全测试基线分别验证（业务 9/9 通过；安全测试在漏洞基线上全部失败，修复后全部通过）。
+- Java 回归：Java 7 样本标准 Mock 指标保持不变（Pass@1 1/5、Pass@K 5/5、误报 2/2）；Java 困难样本对比保持单 Agent 隐藏 PoC 0/2、多 Agent 2/2；Java 原有 Prompt 输出保持 `java` 围栏与 JUnit 5 语义。
+- 已知边界：Python 内置规则和 Semgrep 规则目前覆盖 CWE-89/78/22 三类（Java 侧仍为 14 类）；Python 语法检查只做 `ast.parse`，不做模块导入检查；真实模型审查召回率仍受 4B 模型能力限制。新增语言仍需实现六方法适配器、语言 profile、CWE 模板与靶场样本。
+
+### 13.7 命令与产物
+
+| 场景 | 命令 |
+| :--- | :--- |
+| Python 标准 Mock 单 Agent | `python -m agent.cli --mode vuln --mock --project target-python-app --run-label m3_python_mock` |
+| Python 标准 Mock 多 Agent | `python -m agent.cli --mode vuln --mock --multi-agent --project target-python-app --run-label m3_python_mock_multi` |
+| Python 困难样本（内置规则） | `python -m agent.vuln.m2_benchmark --project target-python-app --dataset agent/vuln/data/m3_hard_cases.json --mock-fixtures agent/vuln/fixtures/mock_hard_python --review-fixtures agent/vuln/fixtures/reviews_hard_python --hidden-tests agent/vuln/fixtures/hidden_tests_python --baseline-dir agent/vuln/fixtures/baseline_python --rescan-engine builtin --label python` |
+| Python 困难样本（真实 Semgrep） | 同上，将 `--rescan-engine builtin` 改为 `--rescan-engine semgrep --label python_semgrep` |
+| Python 靶场业务/安全测试 | `cd target-python-app && python -m pytest -q` |
+| Python Semgrep 规则单独验证 | `semgrep scan --config templates/semgrep_python_rules.yml target-python-app/app` |
+
+证据文件：[Python Mock 单 Agent 报告](reports/m3_python_mock_single.md) · [Python Mock 多 Agent 报告](reports/m3_python_mock_multi.md) · [Python 困难样本对比（builtin）](reports/m3_single_vs_multi_python.md) · [Python 困难样本对比（Semgrep）](reports/m3_single_vs_multi_python_semgrep.md) · [真实模型单 Agent](reports/m3_python_ollama_single.md) · [真实模型多 Agent](reports/m3_python_ollama_multi.md)。
+
+---
+
 ## 附录 A：14 类 CWE
 
 | CWE | 类型 |
@@ -641,4 +739,6 @@ flowchart LR
 | 真实 Semgrep 复扫 | `python -m agent.cli --mode vuln --rescan-engine semgrep --mock --sample SQLI-01` |
 | 自动 PoC 生成 | `python -m agent.cli --mode vuln --sample SQLI-01 --generate-poc` |
 | SARIF 归一化 | `python -m agent.cli --mode vuln --sast-report reports/semgrep.sarif --project target-java-app` |
-| Python 测试 | `python -m unittest discover -s tests -v` |
+| Python 测试 | `python -m unittest discover -s tests -v` 或 `python -m pytest -q` |
+| Python Mock 基准 | `python -m agent.cli --mode vuln --mock --project target-python-app` |
+| Python 困难样本对比 | `python -m agent.vuln.m2_benchmark --project target-python-app --dataset agent/vuln/data/m3_hard_cases.json --mock-fixtures agent/vuln/fixtures/mock_hard_python --review-fixtures agent/vuln/fixtures/reviews_hard_python --hidden-tests agent/vuln/fixtures/hidden_tests_python --baseline-dir agent/vuln/fixtures/baseline_python --label python` |

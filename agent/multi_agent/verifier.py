@@ -10,9 +10,7 @@ from agent.adapters.base import LanguageAdapter
 from agent.vuln.models import VulnSample
 from agent.vuln.state import FindingStatus, ReviewFinding, VerificationKind
 
-_PACKAGE_RE = re.compile(r"(?m)^\s*package\s+([\w.]+)\s*;")
-_CLASS_RE = re.compile(r"(?m)^\s*(?:public\s+)?(?:final\s+)?class\s+(\w+)")
-_FQCN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_TEST_REFERENCE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 
 
 class FindingVerifier:
@@ -80,20 +78,23 @@ class FindingVerifier:
                 status=FindingStatus.ADVISORY,
                 verdict_reason="Test verification requested but no test_code was provided.",
             )
-        fqcn = (finding.verification_test_fqcn or "").strip() or self._infer_fqcn(test_code)
-        if not fqcn:
+        raw_reference = (finding.verification_test_fqcn or "").strip() or self.adapter.infer_test_reference(
+            test_code
+        )
+        test_reference = self.adapter.normalize_test_reference(raw_reference)
+        if not test_reference:
             return replace(
                 finding,
                 status=FindingStatus.ADVISORY,
-                verdict_reason="Could not infer a test FQCN from test_code.",
+                verdict_reason="Could not infer a test reference from test_code.",
             )
-        if not _FQCN_RE.match(fqcn):
+        if not _TEST_REFERENCE_RE.match(test_reference):
             return replace(
                 finding,
                 status=FindingStatus.REJECTED,
-                verdict_reason=f"Invalid verification test FQCN: {fqcn!r}",
+                verdict_reason=f"Invalid verification test FQCN/test reference: {test_reference!r}",
             )
-        test_path = self.adapter.test_source_path(fqcn)
+        test_path = self.adapter.test_source_path(test_reference)
         if test_path.exists():
             return replace(
                 finding,
@@ -113,22 +114,32 @@ class FindingVerifier:
                         status=FindingStatus.REJECTED,
                         verdict_reason=f"Verification test did not compile: {detail}",
                     )
-                passed, failures, _, _ = self.adapter.run_poc(fqcn, sample.fqcn)
+                passed, failures, _, _ = self.adapter.run_poc(test_reference, sample.fqcn)
                 if passed:
                     return replace(
                         finding,
                         status=FindingStatus.REJECTED,
                         verdict_reason="Reproduction test passed on the candidate patch; issue not reproduced.",
                     )
-                if failures:
+                executable_failures = [
+                    failure for failure in failures if failure.failure_type != "CollectionError"
+                ]
+                if executable_failures:
                     detail = "; ".join(
-                        f"{failure.test_method}: {failure.message}" for failure in failures[:3]
+                        f"{failure.test_method}: {failure.message}" for failure in executable_failures[:3]
                     )
                     return replace(
                         finding,
                         status=FindingStatus.VERIFIED,
-                        verification_test_fqcn=fqcn,
+                        verification_test_fqcn=test_reference,
                         verdict_reason=f"Reproduction test failed on candidate patch: {detail}",
+                    )
+                if failures:
+                    detail = "; ".join(failure.message for failure in failures[:3])
+                    return replace(
+                        finding,
+                        status=FindingStatus.REJECTED,
+                        verdict_reason=f"Verification test failed to collect or import: {detail}",
                     )
                 return replace(
                     finding,
@@ -147,12 +158,3 @@ class FindingVerifier:
                 verdict_reason=f"Verification execution error: {type(exc).__name__}: {exc}",
             )
 
-    @staticmethod
-    def _infer_fqcn(test_code: str) -> str:
-        class_match = _CLASS_RE.search(test_code)
-        if not class_match:
-            return ""
-        package_match = _PACKAGE_RE.search(test_code)
-        package = package_match.group(1) if package_match else ""
-        class_name = class_match.group(1)
-        return f"{package}.{class_name}" if package else class_name

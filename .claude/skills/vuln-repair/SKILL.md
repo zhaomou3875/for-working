@@ -1,24 +1,24 @@
 ---
 name: vuln-repair
-description: Repair Java/Spring Boot SAST vulnerabilities with a deterministic closed loop (alert parsing → CWE template retrieval → guarded patch → compile + business regression + SAST rescan + PoC verification). Use when asked to fix a security finding, run the OWASP Java repair benchmark, or extend the vulnerability repair pipeline in this repository.
+description: Repair Java/Spring Boot or Python SAST vulnerabilities with a deterministic closed loop (alert parsing → CWE template retrieval → guarded patch → compile/syntax + business regression + SAST rescan + PoC verification, optional multi-agent review with deterministic verifier). Use when asked to fix a security finding, run the Java or Python repair benchmark, or extend the vulnerability repair pipeline in this repository.
 ---
 
 # Vulnerability Repair Workflow
 
-Use this skill when a Java/Spring Boot SAST finding must be repaired and verified, or when the OWASP repair benchmark in this repository needs to be run or extended.
+Use this skill when a Java/Spring Boot or Python SAST finding must be repaired and verified, or when the OWASP repair benchmark in this repository needs to be run or extended. `create_adapter` selects `JavaMavenAdapter` (`mvn test-compile`) or `PythonPytestAdapter` (`ast.parse` syntax check + `pytest`) from the target project.
 
 ## Core principle
 
 A repair is accepted only when **all four deterministic gates pass**:
 
-1. `mvn test-compile` succeeds.
-2. The existing business regression tests pass.
+1. Compile or syntax check succeeds (`mvn test-compile` for Java, `ast.parse` for Python).
+2. The existing business regression tests pass (`JUnit 5` / `pytest`).
 3. The target CWE rule is cleared by the SAST rescan.
 4. The PoC attack tests pass (the attack is blocked).
 
 A patch that only silences the scanner is a failure. Never delete public methods, return fake constants, or weaken tests to make a gate pass.
 
-With `--multi-agent`, three parallel review agents inspect a patch that passed the four gates, and a deterministic `FindingVerifier` runs their reproduction tests against the candidate patch. Only `verified` findings (a failing test or a reproduced SAST rule) trigger a unified fix; `advisory`/`rejected` findings are recorded but never block acceptance. Run the hard-case comparison with `python -m agent.vuln.m2_benchmark --rescan-engine builtin --label mock`.
+With `--multi-agent`, three parallel review agents inspect a patch that passed the four gates, and a deterministic `FindingVerifier` runs their reproduction tests against the candidate patch. Only `verified` findings (a failing test or a reproduced SAST rule) trigger a unified fix; `advisory`/`rejected` findings are recorded but never block acceptance. Python collection/import errors are rejected rather than counted as verified. Run the Java hard-case comparison with `python -m agent.vuln.m2_benchmark --rescan-engine builtin --label mock`, and the Python hard-case comparison with `--project target-python-app --dataset agent/vuln/data/m3_hard_cases.json --mock-fixtures agent/vuln/fixtures/mock_hard_python --review-fixtures agent/vuln/fixtures/reviews_hard_python --hidden-tests agent/vuln/fixtures/hidden_tests_python --baseline-dir agent/vuln/fixtures/baseline_python --label python`.
 
 ## Run the built-in benchmark
 
@@ -32,6 +32,13 @@ Run one sample:
 
 ```powershell
 python -m agent.cli --mode vuln --mock --sample SQLI-01
+```
+
+Python mock benchmark (auto-selects Python dataset, templates, baseline and fixtures from `target-python-app`):
+
+```powershell
+python -m agent.cli --mode vuln --mock --project target-python-app --run-label m3_python_mock
+python -m agent.cli --mode vuln --mock --multi-agent --project target-python-app --run-label m3_python_mock_multi
 ```
 
 Real model run (OpenAI-compatible endpoint):
@@ -106,7 +113,10 @@ Outputs:
 ## Key files
 
 - `agent/vuln/orchestrator.py` — five-stage repair loop and rollback
-- `agent/vuln/security_scanner.py` — lightweight built-in SAST rescan rules
+- `agent/adapters/java_maven.py`, `agent/adapters/python_pytest.py`, `agent/adapters/python_sandbox.py` — language adapters and deterministic sandboxes
+- `agent/vuln/security_scanner.py`, `agent/vuln/python_security_scanner.py` — lightweight built-in SAST rescan rules
+- `target-python-app/` — Python/pytest target with standard and hard-case samples
+- `agent/multi_agent/` — parallel reviewers, deterministic verifier and unified-fix prompts
 - `agent/vuln/semgrep_scanner.py` — real Semgrep CLI rescan adapter
 - `agent/vuln/poc_generator.py` — LLM PoC generation and vulnerable-baseline validation
 - `agent/vuln/sarif_parser.py` — SARIF 2.1.0 alert normalization for Semgrep / CodeQL / Sonar

@@ -9,7 +9,7 @@ from pathlib import Path
 
 @dataclass
 class AgentConfig:
-    """Java 验证 Agent 的运行时配置。"""
+    """验证 Agent 的运行时配置（Java Maven 与 Python pytest 共用）。"""
 
     project_dir: Path
     output_dir: Path = Path("reports")

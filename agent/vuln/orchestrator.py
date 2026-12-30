@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agent.adapters import JavaMavenAdapter, LanguageAdapter
+from agent.adapters import JAVA_LANGUAGE_PROFILE, LanguageAdapter, LanguageProfile, create_adapter
 from agent.config import AgentConfig
 from agent.llm_client import LLMClient, OpenAICompatibleClient
 from agent.models import CompileErrorDetail, TestFailureDetail
@@ -31,19 +31,37 @@ from agent.vuln.models import (
     VulnSample,
     VulnStage,
 )
-from agent.vuln.patch_guard import check_patch
 from agent.vuln.poc_generator import PocGenerationResult, PocGenerator
-from agent.vuln.prompts import VULN_SYSTEM_PROMPT, build_initial_prompt, build_repair_prompt
-from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH, load_templates, retrieve_template
+from agent.vuln.prompts import build_initial_prompt, build_repair_prompt
+from agent.vuln.rule_templates import (
+    DEFAULT_PYTHON_TEMPLATES_PATH,
+    DEFAULT_TEMPLATES_PATH,
+    load_templates,
+    retrieve_template,
+)
 from agent.vuln.state import GateResult, RepairState, ReviewFinding
 
 DEFAULT_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "baseline"
+DEFAULT_PYTHON_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "baseline_python"
+DEFAULT_PYTHON_DATASET_PATH = Path(__file__).resolve().parent / "data" / "owasp_python_samples.json"
+DEFAULT_PYTHON_MOCK_FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "mock_python"
+DEFAULT_PYTHON_REVIEW_FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "reviews_python"
 
 
-def _format_compile_feedback(errors: list[CompileErrorDetail], raw_output: str) -> str:
+def _format_compile_feedback(
+    errors: list[CompileErrorDetail],
+    raw_output: str,
+    language_profile: LanguageProfile | None = None,
+) -> str:
+    profile = language_profile or JAVA_LANGUAGE_PROFILE
+    is_java = profile.language_label == "Java"
     if not errors:
-        return "Compilation failed (`mvn test-compile`). Raw tail:\n" + "\n".join(raw_output.splitlines()[-20:])
-    lines = ["Compilation failed (`mvn test-compile`). Fix these exact javac errors:"]
+        prefix = "Compilation failed (`mvn test-compile`)." if is_java else "Python syntax check failed."
+        return prefix + " Raw tail:\n" + "\n".join(raw_output.splitlines()[-20:])
+    if is_java:
+        lines = ["Compilation failed (`mvn test-compile`). Fix these exact javac errors:"]
+    else:
+        lines = ["Python syntax check failed. Fix these exact syntax errors:"]
     for err in errors[:8]:
         location = f"Line {err.line}" + (f", Col {err.column}" if err.column else "")
         lines.append(f"- {location}: {err.message}")
@@ -123,16 +141,23 @@ class VulnRepairOrchestrator:
     ) -> None:
         self.config = config
         self.project_dir = config.project_dir
-        self.adapter: LanguageAdapter = adapter or JavaMavenAdapter(
+        self.adapter: LanguageAdapter = adapter or create_adapter(
             project_dir=config.project_dir,
             timeout_seconds=config.maven_timeout_seconds,
             rescan_engine=rescan_engine,
             semgrep_config=semgrep_config,
         )
+        is_python = self.adapter.language == "python"
         self.sandbox = self.adapter.sandbox()
-        self.dataset_path = dataset_path or DEFAULT_DATASET_PATH
-        self.templates_path = templates_path or DEFAULT_TEMPLATES_PATH
-        self.baseline_dir = baseline_dir or DEFAULT_BASELINE_DIR
+        self.dataset_path = dataset_path or (
+            DEFAULT_PYTHON_DATASET_PATH if is_python else DEFAULT_DATASET_PATH
+        )
+        self.templates_path = templates_path or (
+            DEFAULT_PYTHON_TEMPLATES_PATH if is_python else DEFAULT_TEMPLATES_PATH
+        )
+        self.baseline_dir = baseline_dir or (
+            DEFAULT_PYTHON_BASELINE_DIR if is_python else DEFAULT_BASELINE_DIR
+        )
         self.restore_after_run = restore_after_run
         self.diff_line_threshold = diff_line_threshold
         self.use_templates = use_templates
@@ -141,14 +166,20 @@ class VulnRepairOrchestrator:
         if llm_client is not None:
             self.llm = llm_client
         elif config.use_mock:
-            self.llm = MockVulnLLMClient(fixtures_dir=mock_fixtures_dir)
+            resolved_mock_fixtures = mock_fixtures_dir or (
+                DEFAULT_PYTHON_MOCK_FIXTURES_DIR if is_python else None
+            )
+            self.llm = MockVulnLLMClient(fixtures_dir=resolved_mock_fixtures)
         else:
             self.llm = OpenAICompatibleClient(config)
         self.multi_agent = multi_agent
         if review_panel is not None:
             self.review_panel: ReviewPanel | None = review_panel
         elif multi_agent and config.use_mock:
-            self.review_panel = build_fixture_review_panel(fixtures_dir=review_fixtures_dir)
+            resolved_review_fixtures = review_fixtures_dir or (
+                DEFAULT_PYTHON_REVIEW_FIXTURES_DIR if is_python else None
+            )
+            self.review_panel = build_fixture_review_panel(fixtures_dir=resolved_review_fixtures)
         elif multi_agent:
             self.review_panel = build_llm_review_panel(self.llm)
         else:
@@ -162,6 +193,7 @@ class VulnRepairOrchestrator:
                 llm_client=self.llm,
                 max_attempts=max(1, min(config.max_retries, 3)),
                 poc_profile=self.adapter.poc_profile,
+                adapter=self.adapter,
             )
             if generate_poc
             else None
@@ -202,6 +234,31 @@ class VulnRepairOrchestrator:
             return test_path.read_text(encoding="utf-8", errors="replace")
         return ""
 
+    def _repair_prompt(
+        self,
+        sample: VulnSample,
+        alert,
+        template,
+        original_source: str,
+        previous_patch: str,
+        feedback: str,
+        attempt: int,
+        business_test_code: str = "",
+        security_test_code: str = "",
+    ) -> str:
+        return build_repair_prompt(
+            sample,
+            alert,
+            template,
+            original_source,
+            previous_patch,
+            feedback,
+            attempt,
+            business_test_code=business_test_code,
+            security_test_code=security_test_code,
+            language_profile=self.adapter.profile,
+        )
+
     def _process_sample(self, sample: VulnSample) -> VulnEvalResult:
         source_path = self.project_dir / sample.source_file
         original_source = source_path.read_text(encoding="utf-8")
@@ -235,6 +292,7 @@ class VulnRepairOrchestrator:
             original_source,
             business_test_code=business_test_code,
             security_test_code=security_test_code,
+            language_profile=self.adapter.profile,
         )
 
         traces: list[RepairAttemptTrace] = []
@@ -259,7 +317,7 @@ class VulnRepairOrchestrator:
             t0 = time.perf_counter()
             try:
                 llm_resp = self.llm.generate(
-                    system_prompt=VULN_SYSTEM_PROMPT,
+                    system_prompt=self.adapter.profile.repair_system_prompt,
                     user_prompt=prompt,
                     attempt=attempt,
                     target_class=sample.sample_id,
@@ -277,7 +335,7 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.LLM_ERROR
                 break
 
-            candidate_code = llm_resp.code.strip()
+            candidate_code = self.adapter.extract_source_code(llm_resp).strip()
             is_no_action = candidate_code.upper().startswith("NO_ACTION_NEEDED")
             cost = _compute_cost_usd(self.config, llm_resp.prompt_tokens, llm_resp.completion_tokens)
 
@@ -320,7 +378,7 @@ class VulnRepairOrchestrator:
                     )
                 )
                 final_stage = VulnStage.FALSE_POSITIVE_CHECK
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -336,7 +394,7 @@ class VulnRepairOrchestrator:
             if is_no_action:
                 feedback = (
                     "This is a confirmed real vulnerability, not a false positive. "
-                    "You must return the complete repaired Java source file."
+                    f"You must return the complete repaired {self.adapter.profile.language_label} source file."
                 )
                 traces.append(
                     RepairAttemptTrace(
@@ -352,7 +410,7 @@ class VulnRepairOrchestrator:
                     )
                 )
                 final_stage = VulnStage.FALSE_POSITIVE_CHECK
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -366,7 +424,7 @@ class VulnRepairOrchestrator:
                 continue
 
             diff_lines = _count_diff_lines(original_source, candidate_code)
-            guard_issues = check_patch(original_source, candidate_code)
+            guard_issues = self.adapter.patch_guard_issues(original_source, candidate_code)
             if guard_issues:
                 feedback = "Static patch guard rejected the patch:\n" + "\n".join(f"- {item}" for item in guard_issues)
                 traces.append(
@@ -387,7 +445,7 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.PATCH_GUARD
                 destructive = True
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -403,17 +461,18 @@ class VulnRepairOrchestrator:
             source_path.write_text(candidate_code + "\n", encoding="utf-8")
 
             compiled, compile_errors, compile_raw = self.adapter.compile_or_syntax_check()
+            compile_tool = "mvn test-compile" if self.adapter.language == "java" else "python syntax check"
             state.record_gate(
                 GateResult(
                     gate="compile",
                     passed=compiled,
-                    summary="mvn test-compile passed" if compiled else "mvn test-compile failed",
+                    summary=f"{compile_tool} {'passed' if compiled else 'failed'}",
                     compile_errors=compile_errors,
                     raw_output_tail=_tail(compile_raw),
                 )
             )
             if not compiled:
-                feedback = _format_compile_feedback(compile_errors, compile_raw)
+                feedback = _format_compile_feedback(compile_errors, compile_raw, self.adapter.profile)
                 traces.append(
                     RepairAttemptTrace(
                         attempt=attempt,
@@ -432,7 +491,7 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.COMPILE
                 source_path.write_text(original_source, encoding="utf-8")
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -478,7 +537,7 @@ class VulnRepairOrchestrator:
                 final_stage = VulnStage.BUSINESS_REGRESSION
                 destructive = True
                 source_path.write_text(original_source, encoding="utf-8")
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -525,7 +584,7 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.RESCAN
                 source_path.write_text(original_source, encoding="utf-8")
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -571,7 +630,7 @@ class VulnRepairOrchestrator:
                 )
                 final_stage = VulnStage.POC_VERIFICATION
                 source_path.write_text(original_source, encoding="utf-8")
-                prompt = build_repair_prompt(
+                prompt = self._repair_prompt(
                     sample,
                     alert,
                     template,
@@ -609,6 +668,7 @@ class VulnRepairOrchestrator:
                     candidate_diff=diff_text,
                     business_test_code=business_test_code,
                     security_test_code=security_test_code,
+                    language_profile=self.adapter.profile,
                 )
                 panel_output = self.review_panel.review(request)
                 review_prompt_tokens = panel_output.prompt_tokens
@@ -647,6 +707,7 @@ class VulnRepairOrchestrator:
                     review_round_verified,
                     business_test_code=business_test_code,
                     security_test_code=security_test_code,
+                    language_profile=self.adapter.profile,
                 )
                 feedback = "Unified review fix requested for verified issues:\n" + "\n".join(
                     f"- [{issue.source_agent}] {issue.summary} ({issue.verdict_reason})"

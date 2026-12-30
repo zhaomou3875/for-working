@@ -50,6 +50,20 @@ def extract_java_code(raw_text: str) -> str:
     return text.strip() + "\n"
 
 
+PYTHON_FENCE_RE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+def extract_python_code(raw_text: str) -> str:
+    """剥离 Markdown 围栏，返回完整 Python 源码（不按花括号截断）。"""
+    text = raw_text.strip()
+    match = PYTHON_FENCE_RE.search(text)
+    if match:
+        text = match.group(1)
+    elif "```" in text:
+        text = FENCE_LINE_RE.sub("", text).strip()
+    return text.strip() + "\n"
+
+
 class OpenAICompatibleClient:
     """基于标准库 urllib 的零依赖 OpenAI 兼容 Chat Completions 客户端。"""
 

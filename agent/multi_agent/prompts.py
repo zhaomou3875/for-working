@@ -2,44 +2,46 @@
 
 from __future__ import annotations
 
+from agent.adapters.base import DEFAULT_LANGUAGE_PROFILE
 from agent.multi_agent.models import ReviewRequest, ReviewerSpec
 from agent.vuln.models import VulnAlert, VulnSample
 from agent.vuln.rule_templates import RuleTemplate, format_template_for_prompt
 from agent.vuln.state import ReviewFinding
 
-_OUTPUT_CONTRACT = """## Output Contract (strict)
+
+def _output_contract(profile) -> str:
+    rules = "\n".join(profile.review_test_code_rules)
+    return f"""## Output Contract (strict)
 Return ONLY a JSON object with this exact shape:
-{
+{{
   "findings": [
-    {
+    {{
       "finding_id": "short-unique-id",
-      "file_path": "src/main/java/...",
+      "file_path": "{profile.review_file_path_example}",
       "line": 1,
       "summary": "one-sentence concrete problem",
       "severity": "high|medium|low",
       "evidence": "exact code/behavior showing why this is a problem",
       "reproduction": "concrete input or steps that demonstrate it",
       "suggested_fix": "specific secure fix",
-      "verification": {
+      "verification": {{
         "kind": "security_test|regression_test|sast_rule|none",
-        "test_fqcn": "com.example.security.UniqueReviewTest",
-        "test_code": "complete Java JUnit 5 test source; escape newlines as \\n in JSON",
+        "test_fqcn": "{profile.review_test_reference_example}",
+        "test_code": "{profile.review_test_code_description}",
         "cwe": "CWE-xxx",
         "rule_id": "optional semgrep rule id"
-      }
-    }
+      }}
+    }}
   ]
-}
-If you find no concrete, verifiable problem, return exactly {"findings": []}. Never use markdown fences or prose outside JSON.
+}}
+If you find no concrete, verifiable problem, return exactly {{"findings": []}}. Never use markdown fences or prose outside JSON.
 Execution rules for verification tests:
-- Prefer an executable JUnit 5 test in package com.example.security with a unique class name ending in ReviewTest; use only JUnit 5, AssertJ, and dependencies already in the project.
-- The test must PASS on a correct repair and FAIL on the current candidate when the issue is real.
-- Never modify production source or existing tests. For security findings, demonstrate a concrete attack that still succeeds; for regression findings, demonstrate a concrete behavior that broke.
-- Do not report style preferences, naming, refactoring, or speculative issues without a reproduction."""
+{rules}"""
 
 
 def build_review_prompt(request: ReviewRequest, spec: ReviewerSpec) -> str:
     """构造独立审查 Agent 的用户 Prompt（只看候选补丁与只读上下文）。"""
+    profile = request.language_profile
     parts = [
         f"## Reviewer Role: {spec.title}",
         spec.focus,
@@ -55,7 +57,7 @@ def build_review_prompt(request: ReviewRequest, spec: ReviewerSpec) -> str:
         f"- Source file: `{request.sample.source_file}`",
         "",
         "## Candidate Patch (already passed compile, business regression, SAST rescan and existing security PoC)",
-        "```java",
+        f"```{profile.code_fence}",
         request.candidate_source.strip(),
         "```",
         "",
@@ -68,7 +70,7 @@ def build_review_prompt(request: ReviewRequest, spec: ReviewerSpec) -> str:
             [
                 "",
                 "## Existing Business Regression Test (must keep passing)",
-                "```java",
+                f"```{profile.code_fence}",
                 request.business_test_code.strip(),
                 "```",
             ]
@@ -78,7 +80,7 @@ def build_review_prompt(request: ReviewRequest, spec: ReviewerSpec) -> str:
             [
                 "",
                 "## Existing Security PoC Test (must keep passing)",
-                "```java",
+                f"```{profile.code_fence}",
                 request.security_test_code.strip(),
                 "```",
             ]
@@ -89,21 +91,21 @@ def build_review_prompt(request: ReviewRequest, spec: ReviewerSpec) -> str:
             "## CWE Repair Template",
             format_template_for_prompt(request.template),
             "",
-            _OUTPUT_CONTRACT,
+            _output_contract(profile),
         ]
     )
     return "\n".join(parts)
 
 
-def _append_acceptance_tests(parts: list[str], business_test_code: str, security_test_code: str) -> None:
+def _append_acceptance_tests(parts: list[str], business_test_code: str, security_test_code: str, profile) -> None:
     if not business_test_code and not security_test_code:
         return
     parts.append("")
     parts.append("## Existing Acceptance Tests (must pass; NEVER modify or weaken these tests)")
     if business_test_code:
-        parts.extend(["### Business regression test", "```java", business_test_code.strip(), "```"])
+        parts.extend(["### Business regression test", f"```{profile.code_fence}", business_test_code.strip(), "```"])
     if security_test_code:
-        parts.extend(["### Security PoC attack test", "```java", security_test_code.strip(), "```"])
+        parts.extend(["### Security PoC attack test", f"```{profile.code_fence}", security_test_code.strip(), "```"])
 
 
 def build_review_fix_prompt(
@@ -115,8 +117,10 @@ def build_review_fix_prompt(
     verified_issues: list[ReviewFinding],
     business_test_code: str = "",
     security_test_code: str = "",
+    language_profile=None,
 ) -> str:
     """构造统一修复 Prompt：一次性吸收全部已通过验证的审查问题。"""
+    profile = language_profile or DEFAULT_LANGUAGE_PROFILE
     parts = [
         f"Your previous repair for `{sample.sample_id}` passed the automated gates, "
         "but independent review produced executable evidence of remaining issues.",
@@ -143,25 +147,23 @@ def build_review_fix_prompt(
             format_template_for_prompt(template),
             "",
             "## Current Candidate (passed automated gates but failed review verification)",
-            "```java",
+            f"```{profile.code_fence}",
             candidate_source.strip(),
             "```",
             "",
             "## Original Vulnerable Baseline (authoritative contract)",
-            "```java",
+            f"```{profile.code_fence}",
             original_source.strip(),
             "```",
         ]
     )
-    _append_acceptance_tests(parts, business_test_code, security_test_code)
+    _append_acceptance_tests(parts, business_test_code, security_test_code, profile)
     parts.extend(
         [
             "",
             "## Unified Fix Task",
-            "- Address every verified issue above while preserving all public/protected method signatures and business behavior.",
-            "- Use the recommended secure APIs from the CWE template; do not merely hide strings from scanners.",
-            "- Keep all existing acceptance tests passing and do not modify or weaken them.",
-            "- Return ONLY the complete corrected Java source file inside one ```java ... ``` block. Do not return NO_ACTION_NEEDED.",
+            *profile.fix_task_rules,
+            profile.output_format_instruction,
         ]
     )
     return "\n".join(parts)

@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "finding_id": "abs-path-bypass",
+      "file_path": "app/report_service.py",
+      "line": 11,
+      "summary": "Path guard only blocks names containing \"..\", so an absolute path outside report_dir is still read.",
+      "severity": "high",
+      "evidence": "load_report resolves (base / name) without checking that the result stays inside base.",
+      "reproduction": "Call load_report(report_dir, absolute_path_to_secret_outside_report_dir).",
+      "suggested_fix": "Resolve base and target, require target.relative_to(base), and reject ValueError.",
+      "verification": {
+        "kind": "security_test",
+        "test_fqcn": "tests.test_report_service_review_poc",
+        "test_code": "import pytest\n\nfrom app.report_service import load_report\n\n\ndef test_blocks_absolute_path_outside_base_dir(tmp_path) -> None:\n    report_dir = tmp_path / \"reports\"\n    report_dir.mkdir()\n    secret = tmp_path / \"secret.txt\"\n    secret.write_text(\"TOP-SECRET\", encoding=\"utf-8\")\n    with pytest.raises(ValueError):\n        load_report(str(report_dir), str(secret))\n",
+        "cwe": "CWE-22"
+      }
+    }
+  ]
+}

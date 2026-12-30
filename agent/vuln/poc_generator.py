@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from agent.adapters.base import PocProfile
+from agent.adapters.base import LanguageAdapter, PocProfile
 from agent.adapters.java_maven import JAVA_POC_PROFILE, JAVA_POC_SYSTEM_PROMPT
 from agent.llm_client import LLMClient, extract_java_code
-from agent.maven_sandbox import MavenSandbox
 from agent.models import CompileErrorDetail
 from agent.vuln.models import VulnAlert, VulnSample
 from agent.vuln.rule_templates import RuleTemplate, format_template_for_prompt
@@ -34,16 +34,20 @@ class PocGenerator:
     def __init__(
         self,
         project_dir: Path,
-        sandbox: MavenSandbox,
+        sandbox: Any | None,
         llm_client: LLMClient,
         max_attempts: int = 2,
         poc_profile: PocProfile | None = None,
+        adapter: LanguageAdapter | None = None,
     ) -> None:
+        if adapter is None and sandbox is None:
+            raise ValueError("PocGenerator requires either a sandbox or a language adapter.")
         self.project_dir = project_dir
         self.sandbox = sandbox
         self.llm = llm_client
         self.max_attempts = max_attempts
-        self.poc_profile = poc_profile or JAVA_POC_PROFILE
+        self.adapter = adapter
+        self.poc_profile = poc_profile or (adapter.poc_profile if adapter is not None else JAVA_POC_PROFILE)
 
     def generate(
         self,
@@ -54,8 +58,15 @@ class PocGenerator:
         business_test_code: str = "",
     ) -> PocGenerationResult | None:
         """生成 PoC；返回 None 表示所有尝试都没能生成可验证的攻击测试。"""
-        package = self._package_of(sample.fqcn)
-        class_name = self._class_name_for(sample.sample_id)
+        if self.poc_profile.naming_style == "python_module":
+            safe = re.sub(r"[^A-Za-z0-9_]", "_", sample.sample_id).lower()
+            if not safe or safe[0].isdigit():
+                safe = f"sample_{safe}"
+            package = "tests"
+            class_name = f"test_{safe}_generated_poc"
+        else:
+            package = self._package_of(sample.fqcn)
+            class_name = self._class_name_for(sample.sample_id)
         test_fqcn = f"{package}.{class_name}" if package else class_name
         test_path = self.poc_profile.test_source_path(self.project_dir, test_fqcn)
         test_path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,22 +94,34 @@ class PocGenerator:
                 feedback = f"LLM call failed: {exc}"
                 continue
 
-            code = extract_java_code(response.code)
+            if self.adapter is not None:
+                code = self.adapter.extract_source_code(response).strip()
+            else:
+                code = extract_java_code(response.code).strip()
             if not code.strip():
-                feedback = "The response did not contain Java source. Return a complete test class."
+                feedback = (
+                    f"The response did not contain {self.poc_profile.language_label} source. "
+                    "Return a complete test file."
+                )
                 continue
             test_path.write_text(code + "\n", encoding="utf-8")
 
-            compiled, compile_errors, compile_raw = self.sandbox.test_compile()
+            if self.adapter is not None:
+                compiled, compile_errors, compile_raw = self.adapter.compile_or_syntax_check()
+            else:
+                compiled, compile_errors, compile_raw = self.sandbox.test_compile()
             if not compiled:
                 feedback = self._format_compile_feedback(compile_errors, compile_raw)
                 continue
 
-            passed_on_vulnerable, failures, _, raw = self.sandbox.run_test_class(
-                test_fqcn,
-                sample.fqcn,
-                extra_args=list(self.poc_profile.extra_args),
-            )
+            if self.adapter is not None:
+                passed_on_vulnerable, failures, _, raw = self.adapter.run_poc(test_fqcn, sample.fqcn)
+            else:
+                passed_on_vulnerable, failures, _, raw = self.sandbox.run_test_class(
+                    test_fqcn,
+                    sample.fqcn,
+                    extra_args=list(self.poc_profile.extra_args),
+                )
             if passed_on_vulnerable:
                 feedback = (
                     "The generated PoC passed on the vulnerable baseline, which means it does not "
@@ -107,10 +130,16 @@ class PocGenerator:
                 )
                 continue
             if not failures:
-                feedback = (
-                    "Maven did not run a failing generated test. Check the class name, package, "
-                    "JUnit annotations and compilation output, then return a complete runnable test."
-                )
+                if self.poc_profile.language_label == "Java":
+                    feedback = (
+                        "Maven did not run a failing generated test. Check the class name, package, "
+                        "JUnit annotations and compilation output, then return a complete runnable test."
+                    )
+                else:
+                    feedback = (
+                        f"{self.poc_profile.framework} did not run a failing generated test. Check the "
+                        "test module name, dotted reference, test_* functions and output, then return a complete runnable test."
+                    )
                 continue
 
             return PocGenerationResult(
@@ -136,13 +165,19 @@ class PocGenerator:
             safe = f"Sample_{safe}"
         return f"{safe}GeneratedPocTest"
 
-    @staticmethod
-    def _format_compile_feedback(errors: list[CompileErrorDetail], raw_output: str) -> str:
-        if not errors:
-            return "The generated PoC did not compile. Raw Maven tail:\n" + "\n".join(
-                raw_output.splitlines()[-20:]
-            )
-        lines = ["The generated PoC did not compile. Fix these exact javac errors:"]
+    def _format_compile_feedback(self, errors: list[CompileErrorDetail], raw_output: str) -> str:
+        if self.poc_profile.language_label == "Java":
+            if not errors:
+                return "The generated PoC did not compile. Raw Maven tail:\n" + "\n".join(
+                    raw_output.splitlines()[-20:]
+                )
+            lines = ["The generated PoC did not compile. Fix these exact javac errors:"]
+        else:
+            if not errors:
+                return "The generated PoC failed syntax check. Raw tail:\n" + "\n".join(
+                    raw_output.splitlines()[-20:]
+                )
+            lines = ["The generated PoC failed syntax check. Fix these exact errors:"]
         for error in errors[:8]:
             lines.append(f"- Line {error.line}: {error.message}")
             if error.code_snippet:

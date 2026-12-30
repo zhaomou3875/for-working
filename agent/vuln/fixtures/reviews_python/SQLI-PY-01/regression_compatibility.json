@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "finding_id": "style-note",
+      "summary": "Consider documenting why the username lookup returns a tuple.",
+      "severity": "low",
+      "verification": {
+        "kind": "none"
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from agent.adapters.base import DEFAULT_LANGUAGE_PROFILE, LanguageProfile
 from agent.vuln.models import VulnAlert, VulnSample
 from agent.vuln.rule_templates import RuleTemplate
 from agent.vuln.state import ReviewFinding
@@ -31,6 +32,7 @@ class ReviewRequest:
     candidate_diff: str
     business_test_code: str = ""
     security_test_code: str = ""
+    language_profile: LanguageProfile = DEFAULT_LANGUAGE_PROFILE
 
 
 @dataclass

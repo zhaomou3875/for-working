@@ -17,10 +17,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from agent.adapters import JavaMavenAdapter
+from agent.adapters import LanguageAdapter, create_adapter
 from agent.config import AgentConfig
 from agent.vuln.alert_parser import load_samples
-from agent.vuln.orchestrator import DEFAULT_BASELINE_DIR, VulnRepairOrchestrator
+from agent.vuln.orchestrator import DEFAULT_BASELINE_DIR, DEFAULT_PYTHON_BASELINE_DIR, VulnRepairOrchestrator
 from agent.vuln.reporter import build_summary
 from agent.vuln.semgrep_scanner import SemgrepUnavailableError
 
@@ -47,11 +47,13 @@ def _restore_sources(samples, project_dir: Path, baseline_dir: Path) -> None:
             shutil.copyfile(fixture, target)
 
 
-def _cleanup_hidden_test(adapter: JavaMavenAdapter, fqcn: str, source_path: Path) -> None:
+def _cleanup_hidden_test(adapter: LanguageAdapter, fqcn: str, source_path: Path) -> None:
     try:
         source_path.unlink(missing_ok=True)
     except OSError:
         pass
+    if adapter.poc_profile.file_extension != ".java":
+        return
     parts = fqcn.split(".")
     class_dir = adapter.project_dir / "target" / "test-classes" / Path(*parts[:-1])
     if class_dir.exists():
@@ -63,14 +65,14 @@ def _cleanup_hidden_test(adapter: JavaMavenAdapter, fqcn: str, source_path: Path
 
 
 def _evaluate_hidden_test(
-    adapter: JavaMavenAdapter,
+    adapter: LanguageAdapter,
     sample,
     fqcn: str,
     hidden_tests_dir: Path,
 ) -> dict[str, Any] | None:
     if not fqcn:
         return None
-    source = hidden_tests_dir / f"{fqcn.split('.')[-1]}.java"
+    source = hidden_tests_dir / f"{fqcn.split('.')[-1]}{adapter.poc_profile.file_extension}"
     if not source.exists():
         raise FileNotFoundError(f"Hidden test source not found: {source}")
     target = adapter.test_source_path(fqcn)
@@ -101,16 +103,21 @@ def run_mode(mode: str, args: argparse.Namespace) -> dict[str, Any]:
         max_retries=args.max_retries,
         use_mock=True,
     )
-    adapter = JavaMavenAdapter(
+    adapter = create_adapter(
         project_dir=project_dir,
         timeout_seconds=config.maven_timeout_seconds,
         rescan_engine=args.rescan_engine,
         semgrep_config=args.semgrep_config.resolve() if args.semgrep_config else None,
     )
+    baseline_dir = (
+        args.baseline_dir.resolve()
+        if getattr(args, "baseline_dir", None)
+        else (DEFAULT_BASELINE_DIR if adapter.language == "java" else DEFAULT_PYTHON_BASELINE_DIR)
+    )
     orchestrator = VulnRepairOrchestrator(
         config,
         dataset_path=dataset_path,
-        baseline_dir=DEFAULT_BASELINE_DIR,
+        baseline_dir=baseline_dir,
         restore_after_run=False,
         rescan_engine=args.rescan_engine,
         semgrep_config=args.semgrep_config.resolve() if args.semgrep_config else None,
@@ -132,7 +139,7 @@ def run_mode(mode: str, args: argparse.Namespace) -> dict[str, Any]:
                 args.hidden_tests.resolve(),
             )
     finally:
-        _restore_sources(samples, project_dir, DEFAULT_BASELINE_DIR)
+        _restore_sources(samples, project_dir, baseline_dir)
 
     rows: list[dict[str, Any]] = []
     for result in results:
@@ -169,6 +176,7 @@ def run_mode(mode: str, args: argparse.Namespace) -> dict[str, Any]:
     hidden_total = sum(1 for row in rows if row["hidden_test_passed"] is not None)
     return {
         "mode": mode,
+        "language": adapter.language,
         "summary": build_summary(results),
         "four_gate_passed_count": sum(1 for row in rows if row["four_gate_passed"]),
         "hidden_test_total": hidden_total,
@@ -178,10 +186,18 @@ def run_mode(mode: str, args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def build_comparison(single: dict[str, Any], multi: dict[str, Any], engine: str) -> dict[str, Any]:
+def build_comparison(
+    single: dict[str, Any],
+    multi: dict[str, Any],
+    engine: str,
+    language: str | None = None,
+) -> dict[str, Any]:
+    detected = (language or single.get("language") or "java").lower()
+    language_label = "Python" if detected == "python" else "Java"
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "llm_backend": "mock-llm",
+        "language": language_label,
         "rescan_engine": engine,
         "definition": {
             "four_gate_passed": "compile + business regression + SAST rescan + bundled PoC test",
@@ -201,15 +217,22 @@ def build_comparison(single: dict[str, Any], multi: dict[str, Any], engine: str)
 
 def write_comparison(output_dir: Path, payload: dict[str, Any], label: str = "") -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"m2_single_vs_multi_{label}" if label else "m2_single_vs_multi"
+    language = payload.get("language", "Java")
+    prefix = "m2" if language == "Java" else "m3"
+    stem = f"{prefix}_single_vs_multi_{label}" if label else f"{prefix}_single_vs_multi"
     json_path = output_dir / f"{stem}.json"
     md_path = output_dir / f"{stem}.md"
     json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     single = payload["single_agent"]
     multi = payload["multi_agent"]
+    title = (
+        "# M2 Single-Agent vs Multi-Agent Comparison"
+        if language == "Java"
+        else f"# M3 Single-Agent vs Multi-Agent Comparison ({language})"
+    )
     lines = [
-        "# M2 Single-Agent vs Multi-Agent Comparison",
+        title,
         "",
         f"- **Generated At (UTC)**: `{payload['generated_at']}`",
         f"- **LLM Backend**: `{payload['llm_backend']}`",
@@ -296,6 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mock-fixtures", type=Path, default=DEFAULT_HARD_MOCK_FIXTURES)
     parser.add_argument("--review-fixtures", type=Path, default=DEFAULT_HARD_REVIEW_FIXTURES)
     parser.add_argument("--hidden-tests", type=Path, default=DEFAULT_HIDDEN_TESTS_DIR)
+    parser.add_argument("--baseline-dir", type=Path, default=None)
     parser.add_argument("--rescan-engine", choices=["builtin", "semgrep"], default="builtin")
     parser.add_argument("--semgrep-config", type=Path, default=None)
     parser.add_argument("--max-retries", type=int, default=3)

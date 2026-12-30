@@ -19,12 +19,13 @@ class MockVulnLLMClient:
         sample_dir = self.fixtures_dir / target_class
         candidates = [
             sample_dir / f"attempt-{attempt}.java",
+            sample_dir / f"attempt-{attempt}.py",
             sample_dir / f"attempt-{attempt}.txt",
         ]
         for candidate in candidates:
             if candidate.exists():
                 code = candidate.read_text(encoding="utf-8").strip()
-                if candidate.suffix == ".java":
+                if candidate.suffix in {".java", ".py"}:
                     code += "\n"
                 return LLMResponse(
                     code=code,

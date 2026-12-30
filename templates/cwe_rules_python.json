@@ -1,0 +1,85 @@
+{
+  "version": "1.0",
+  "name": "Python CWE Repair Templates (M3)",
+  "description": "Python-specific repair templates used by the Python language adapter.",
+  "templates": [
+    {
+      "cwe": "CWE-89",
+      "severity": "Critical",
+      "title": "SQL Injection (Python)",
+      "root_cause": "User-controlled input is interpolated or concatenated into a SQL statement, changing the query structure.",
+      "recommended_apis": [
+        "sqlite3.Connection.execute(sql_with_placeholders, (param1, ...)) with ? placeholders",
+        "DB-API cursor.execute with driver-appropriate bind parameters (%s or :name)",
+        "Explicit mapping/allowlist for unavoidable dynamic identifiers such as ORDER BY columns"
+      ],
+      "anti_patterns": [
+        "f-string, .format(), % formatting or string concatenation into SELECT/INSERT/UPDATE/DELETE",
+        "Quoting or stripping single quotes as the only defense",
+        "Blacklisting payload fragments such as ; or \"' OR '1'='1\""
+      ],
+      "repair_strategy": "Replace interpolated SQL with parameter placeholders and bind values through the driver. For dynamic ORDER BY identifiers, map caller input through a fixed dictionary of allowed columns.",
+      "business_invariants": [
+        "Legitimate exact-match lookups return the same rows",
+        "Unknown values return no rows / None",
+        "Legitimate sort choices keep the same ordering semantics"
+      ],
+      "security_checks": [
+        "Injection payload such as \"' OR '1'='1\" must not return rows",
+        "Arbitrary SQL expressions in ORDER BY must be rejected by an allowlist",
+        "Rescan must find no f-string/format/concatenated SQL sink"
+      ]
+    },
+    {
+      "cwe": "CWE-78",
+      "severity": "Critical",
+      "title": "OS Command Injection (Python)",
+      "root_cause": "User-controlled input is embedded in a command passed to a shell.",
+      "recommended_apis": [
+        "subprocess.run([executable, arg1, arg2], shell=False, capture_output=True, text=True, check=True)",
+        "Pass user input as an element of the argument list, never as shell syntax",
+        "Strict validation/allowlist for arguments when a shell is unavoidable"
+      ],
+      "anti_patterns": [
+        "subprocess.* with shell=True and user input",
+        "os.system, os.popen, subprocess.getoutput, subprocess.getstatusoutput",
+        "Blacklisting only & or ; in user input"
+      ],
+      "repair_strategy": "Invoke the command with an argument list and shell=False so user input is passed as a literal argv element. Keep the same observable output for legitimate input.",
+      "business_invariants": [
+        "A legitimate host/target still returns the same probe output format",
+        "Non-zero exit behavior remains an error"
+      ],
+      "security_checks": [
+        "Payloads containing &, ;, |, $() or backticks must be treated as literal data",
+        "Rescan must find no shell=True or os.system/os.popen sink"
+      ]
+    },
+    {
+      "cwe": "CWE-22",
+      "severity": "High",
+      "title": "Path Traversal (Python)",
+      "root_cause": "A user-controlled path component is joined to a base directory without verifying the resolved path stays inside that directory.",
+      "recommended_apis": [
+        "base = Path(base_dir).resolve()",
+        "target = (base / user_path).resolve()",
+        "target.relative_to(base) or base in target.parents check; os.path.commonpath as an alternative"
+      ],
+      "anti_patterns": [
+        "Blocking \"..\" substrings as the only defense",
+        "String replacement of ../ without canonicalization",
+        "Joining user input with Path / and reading without containment validation"
+      ],
+      "repair_strategy": "Resolve the base directory and the candidate path, then require target to remain inside base using relative_to before reading. Raise ValueError for traversal or absolute paths outside base.",
+      "business_invariants": [
+        "Reading an existing file inside the base directory still works",
+        "Missing files inside the base directory still raise FileNotFoundError"
+      ],
+      "security_checks": [
+        "Relative traversal payload ../secret.txt must raise ValueError",
+        "Absolute path outside the base directory must raise ValueError",
+        "Rescan must find no unguarded read_text/read_bytes/open sink"
+      ]
+    }
+  ]
+}

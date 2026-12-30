@@ -5,11 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from agent.adapters.base import (
+    JAVA_LANGUAGE_PROFILE,
     CompileCheckOutcome,
     LanguageAdapter,
+    LanguageProfile,
     PocProfile,
     TestRunOutcome,
 )
+from agent.llm_client import extract_java_code
 from agent.maven_sandbox import MavenSandbox
 from agent.vuln.models import ScanFinding
 from agent.vuln.security_scanner import SecurityScanner
@@ -39,6 +42,7 @@ class JavaMavenAdapter(LanguageAdapter):
 
     language = "java"
     poc_profile = JAVA_POC_PROFILE
+    profile: LanguageProfile = JAVA_LANGUAGE_PROFILE
 
     def __init__(
         self,
@@ -110,3 +114,9 @@ class JavaMavenAdapter(LanguageAdapter):
 
     def sandbox(self) -> MavenSandbox:
         return self._sandbox
+
+    def extract_source_code(self, response) -> str:
+        raw_text = getattr(response, "raw_text", "") or ""
+        if raw_text:
+            return extract_java_code(raw_text)
+        return getattr(response, "code", "") or ""

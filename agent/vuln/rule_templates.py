@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_TEMPLATES_PATH = Path(__file__).resolve().parents[2] / "templates" / "cwe_rules.json"
+DEFAULT_PYTHON_TEMPLATES_PATH = Path(__file__).resolve().parents[2] / "templates" / "cwe_rules_python.json"
 
 
 @dataclass

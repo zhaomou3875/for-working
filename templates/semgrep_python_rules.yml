@@ -1,0 +1,50 @@
+rules:
+  - id: python.security.sql-injection
+    languages:
+      - python
+    severity: ERROR
+    message: SQL keyword appears with string interpolation or concatenation.
+    metadata:
+      cwe:
+        - "CWE-89"
+    pattern-either:
+      - pattern-regex: '(?i)\bf["\x27][^\n]*(?:select|insert|update|delete)[^\n]*\{[^\n]*\}'
+      - pattern-regex: '(?i)(?:select|insert|update|delete)[^\n]*\.format\s*\('
+      - pattern-regex: '(?i)(?:select|insert|update|delete)[^\n]*["\x27]\s*%\s*[\(\w]'
+      - pattern-regex: '(?i)(?:select|insert|update|delete)[^\n]*["\x27]\s*\+'
+
+  - id: python.security.command-injection
+    languages:
+      - python
+    severity: ERROR
+    message: Shell-based process execution or subprocess shell=True detected.
+    metadata:
+      cwe:
+        - "CWE-78"
+    pattern-either:
+      - pattern-regex: '(?s)subprocess\.(?:run|call|check_output|check_call|Popen)\([^)]*shell\s*=\s*True'
+      - pattern-regex: '\bos\.(?:system|popen)\s*\('
+      - pattern-regex: '\bsubprocess\.(?:getoutput|getstatusoutput)\s*\('
+
+  - id: python.security.path-traversal
+    languages:
+      - python
+    severity: ERROR
+    message: File read sink without resolve/relative_to containment guard.
+    metadata:
+      cwe:
+        - "CWE-22"
+    patterns:
+      - pattern-either:
+          - pattern: $P.read_text(...)
+          - pattern: $P.read_bytes(...)
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+              $T.resolve(...)
+              ...
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+              $T.relative_to(...)
+              ...

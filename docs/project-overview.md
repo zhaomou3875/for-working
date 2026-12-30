@@ -403,6 +403,7 @@ Prompt 会携带：
 ### 8.1 环境要求
 
 - Python 3.12+
+- pytest（运行 Python 适配器与 M3 测试：`python -m pip install pytest`）
 - Java 17
 - Maven 3.9+
 - 可选：Ollama（本地模型）或任意 OpenAI 兼容模型 API

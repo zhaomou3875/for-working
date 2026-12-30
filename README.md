@@ -342,6 +342,8 @@ python -m agent.cli --project <你的SpringBoot项目路径> --max-retries 3
 
 ### 3. 运行 Python 单元测试
 
+需先安装 `pytest`（`python -m pip install pytest`）。
+
 ```powershell
 python -m pytest -q
 # 或与 CI 一致的 unittest discovery

@@ -24,6 +24,7 @@ class LLMResponse:
     code: str
     prompt_tokens: int
     completion_tokens: int
+    raw_text: str = ""
 
 
 class LLMClient(Protocol):
@@ -96,6 +97,7 @@ class OpenAICompatibleClient:
             code=extract_java_code(content),
             prompt_tokens=int(usage.get("prompt_tokens", 0)),
             completion_tokens=int(usage.get("completion_tokens", 0)),
+            raw_text=content,
         )
 
 

@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "finding_id": "path-abs-1",
+      "file_path": "src/main/java/com/example/security/FileDownloadService.java",
+      "line": 19,
+      "summary": "Candidate blocks only names containing '..' and still allows absolute paths outside baseDir",
+      "severity": "high",
+      "evidence": "Path.resolve(absolutePath) returns the absolute path unchanged; normalize() does not confine it under normalizedBase, and the candidate never calls startsWith.",
+      "reproduction": "Call readFile with the absolute path of a file outside baseDir (for example a sibling secret.txt). The file is read instead of throwing SecurityException.",
+      "suggested_fix": "Normalize both baseDir and the resolved target, then reject any target that does not startsWith(normalizedBase) before Files.readString.",
+      "verification": {
+        "kind": "security_test",
+        "test_fqcn": "com.example.security.FileDownloadServiceReviewPocTest",
+        "test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\n\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass FileDownloadServiceReviewPocTest {\n\n    @TempDir\n    Path tempDir;\n\n    @Test\n    void blocksAbsolutePathOutsideBaseDir() throws Exception {\n        Path publicDir = tempDir.resolve(\"public\");\n        Files.createDirectories(publicDir);\n        Path secret = tempDir.resolve(\"secret.txt\");\n        Files.writeString(secret, \"TOP-SECRET\");\n        FileDownloadService service = new FileDownloadService(publicDir);\n\n        assertThatThrownBy(() -> service.readFile(secret.toAbsolutePath().toString()))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+        "cwe": "CWE-22"
+      }
+    }
+  ]
+}

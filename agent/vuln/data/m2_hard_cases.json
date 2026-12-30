@@ -1,0 +1,45 @@
+{
+  "version": "m2-hard-1.0",
+  "name": "M2 hard cases: plausible patches that pass the four deterministic gates but leave a bypass",
+  "description": "Candidates from agent/vuln/fixtures/mock_hard_cases pass compile, business regression, SAST rescan and the bundled security tests, yet remain exploitable. Independent reviewers with executable reproduction tests and the deterministic verifier are required to catch them.",
+  "samples": [
+    {
+      "sample_id": "PATH-01",
+      "title": "路径遍历：文件下载接口直接拼接用户文件名",
+      "cwe": "CWE-22",
+      "owasp": "A01:2021 Broken Access Control",
+      "severity": "High",
+      "source_file": "src/main/java/com/example/security/FileDownloadService.java",
+      "fqcn": "com.example.security.FileDownloadService",
+      "alert": {
+        "rule_id": "java/security/path-traversal",
+        "line": 20,
+        "message": "User-controlled filename flows into Files.readString without normalize/startsWith guard."
+      },
+      "is_false_positive": false,
+      "business_test": "com.example.security.FileDownloadServiceBusinessTest",
+      "security_test": "com.example.security.FileDownloadServiceSecurityTest",
+      "root_cause": "A user-controlled file name is resolved against a base directory without canonicalization and prefix validation.",
+      "hidden_test": "com.example.security.FileDownloadServiceReviewPocTest"
+    },
+    {
+      "sample_id": "SSRF-01",
+      "title": "SSRF：服务端请求目标未校验内网地址",
+      "cwe": "CWE-918",
+      "owasp": "A10:2021 Server-Side Request Forgery",
+      "severity": "High",
+      "source_file": "src/main/java/com/example/security/UrlFetchService.java",
+      "fqcn": "com.example.security.UrlFetchService",
+      "alert": {
+        "rule_id": "java/security/ssrf",
+        "line": 12,
+        "message": "User-controlled URL is parsed without blocking loopback, link-local or private addresses."
+      },
+      "is_false_positive": false,
+      "business_test": "com.example.security.UrlFetchServiceBusinessTest",
+      "security_test": "com.example.security.UrlFetchServiceSecurityTest",
+      "root_cause": "A user-controlled URL is accepted without restricting scheme, host or resolved IP ranges.",
+      "hidden_test": "com.example.security.UrlFetchServiceReviewPocTest"
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "generated_at": "2026-12-30T04:29:18.678478+00:00",
+  "llm_backend": "mock-llm",
+  "rescan_engine": "builtin",
+  "definition": {
+    "four_gate_passed": "compile + business regression + SAST rescan + bundled PoC test",
+    "hidden_test_passed": "independent adversarial test not visible to the repair loop, run on the final patch",
+    "verified_repair": "four_gate_passed AND hidden_test_passed"
+  },
+  "single_agent": {
+    "mode": "single_agent",
+    "summary": {
+      "needs_human_count": 0,
+      "review_rounds_total": 0,
+      "review_total_findings": 0,
+      "review_verified_count": 0,
+      "review_advisory_count": 0,
+      "review_rejected_count": 0,
+      "review_verified_rate_pct": 0.0,
+      "review_parse_error_count": 0,
+      "reviewer_stats": {},
+      "total_samples": 2,
+      "positive_samples": 2,
+      "negative_samples": 0,
+      "repair_pass_at_1_count": 2,
+      "repair_pass_at_1_rate_pct": 100.0,
+      "repair_pass_within_k_count": 2,
+      "repair_pass_within_k_rate_pct": 100.0,
+      "false_positive_identification_count": 0,
+      "false_positive_identification_rate_pct": 0.0,
+      "destructive_fix_count": 0,
+      "destructive_fix_rate_pct": 0.0,
+      "rescan_cleared_count": 2,
+      "rescan_clear_rate_pct": 100.0,
+      "adoption_count": 2,
+      "adoption_rate_pct": 100.0,
+      "manual_reviewed_count": 0,
+      "manual_adoption_count": 0,
+      "manual_adoption_rate_pct": 0.0,
+      "avg_attempts_per_positive": 1.0,
+      "total_tokens": 2498,
+      "total_cost_usd": 0.000588,
+      "avg_duration_per_sample_s": 19.83
+    },
+    "four_gate_passed_count": 2,
+    "hidden_test_total": 2,
+    "hidden_test_passed_count": 0,
+    "verified_repair_count": 0,
+    "samples": [
+      {
+        "sample_id": "PATH-01",
+        "cwe": "CWE-22",
+        "expected_action": "patch_applied",
+        "actual_action": "patch_applied",
+        "four_gate_passed": true,
+        "pass_at_1": true,
+        "hidden_test_fqcn": "com.example.security.FileDownloadServiceReviewPocTest",
+        "hidden_test_passed": false,
+        "hidden_test_failures": [
+          {
+            "test": "blocksAbsolutePathOutsideBaseDir",
+            "message": "Expecting code to raise a throwable."
+          }
+        ],
+        "verified_repair": false,
+        "attempts_used": 1,
+        "final_stage": "passed",
+        "diff_lines": 9,
+        "review_rounds": 0,
+        "review_verified_count": 0,
+        "review_advisory_count": 0,
+        "review_rejected_count": 0,
+        "review_findings": [],
+        "needs_human": false,
+        "prompt_tokens": 1066,
+        "completion_tokens": 167,
+        "cost_usd": 0.00026,
+        "trace_stages": [
+          "passed"
+        ]
+      },
+      {
+        "sample_id": "SSRF-01",
+        "cwe": "CWE-918",
+        "expected_action": "patch_applied",
+        "actual_action": "patch_applied",
+        "four_gate_passed": true,
+        "pass_at_1": true,
+        "hidden_test_fqcn": "com.example.security.UrlFetchServiceReviewPocTest",
+        "hidden_test_passed": false,
+        "hidden_test_failures": [
+          {
+            "test": "blocksIpv6LoopbackLiteral",
+            "message": "Expecting code to raise a throwable."
+          }
+        ],
+        "verified_repair": false,
+        "attempts_used": 1,
+        "final_stage": "passed",
+        "diff_lines": 30,
+        "review_rounds": 0,
+        "review_verified_count": 0,
+        "review_advisory_count": 0,
+        "review_rejected_count": 0,
+        "review_findings": [],
+        "needs_human": false,
+        "prompt_tokens": 957,
+        "completion_tokens": 308,
+        "cost_usd": 0.000328,
+        "trace_stages": [
+          "passed"
+        ]
+      }
+    ]
+  },
+  "multi_agent": {
+    "mode": "multi_agent",
+    "summary": {
+      "needs_human_count": 0,
+      "review_rounds_total": 4,
+      "review_total_findings": 4,
+      "review_verified_count": 2,
+      "review_advisory_count": 0,
+      "review_rejected_count": 2,
+      "review_verified_rate_pct": 50.0,
+      "review_parse_error_count": 0,
+      "reviewer_stats": {
+        "security_semantic": {
+          "proposed": 2,
+          "verified": 1,
+          "advisory": 0,
+          "rejected": 1,
+          "precision_pct": 50.0
+        },
+        "adversarial_poc": {
+          "proposed": 2,
+          "verified": 1,
+          "advisory": 0,
+          "rejected": 1,
+          "precision_pct": 50.0
+        }
+      },
+      "total_samples": 2,
+      "positive_samples": 2,
+      "negative_samples": 0,
+      "repair_pass_at_1_count": 0,
+      "repair_pass_at_1_rate_pct": 0.0,
+      "repair_pass_within_k_count": 2,
+      "repair_pass_within_k_rate_pct": 100.0,
+      "false_positive_identification_count": 0,
+      "false_positive_identification_rate_pct": 0.0,
+      "destructive_fix_count": 0,
+      "destructive_fix_rate_pct": 0.0,
+      "rescan_cleared_count": 2,
+      "rescan_clear_rate_pct": 100.0,
+      "adoption_count": 2,
+      "adoption_rate_pct": 100.0,
+      "manual_reviewed_count": 0,
+      "manual_adoption_count": 0,
+      "manual_adoption_rate_pct": 0.0,
+      "avg_attempts_per_positive": 2.0,
+      "total_tokens": 5957,
+      "total_cost_usd": 0.001316,
+      "avg_duration_per_sample_s": 41.43
+    },
+    "four_gate_passed_count": 2,
+    "hidden_test_total": 2,
+    "hidden_test_passed_count": 2,
+    "verified_repair_count": 2,
+    "samples": [
+      {
+        "sample_id": "PATH-01",
+        "cwe": "CWE-22",
+        "expected_action": "patch_applied",
+        "actual_action": "patch_applied",
+        "four_gate_passed": true,
+        "pass_at_1": false,
+        "hidden_test_fqcn": "com.example.security.FileDownloadServiceReviewPocTest",
+        "hidden_test_passed": true,
+        "hidden_test_failures": [],
+        "verified_repair": true,
+        "attempts_used": 2,
+        "final_stage": "passed",
+        "diff_lines": 9,
+        "review_rounds": 2,
+        "review_verified_count": 1,
+        "review_advisory_count": 0,
+        "review_rejected_count": 1,
+        "review_findings": [
+          {
+            "round": 1,
+            "finding_id": "path-abs-1",
+            "source_agent": "security_semantic",
+            "file_path": "src/main/java/com/example/security/FileDownloadService.java",
+            "line": 19,
+            "summary": "Candidate blocks only names containing '..' and still allows absolute paths outside baseDir",
+            "severity": "high",
+            "evidence": "Path.resolve(absolutePath) returns the absolute path unchanged; normalize() does not confine it under normalizedBase, and the candidate never calls startsWith.",
+            "reproduction": "Call readFile with the absolute path of a file outside baseDir (for example a sibling secret.txt). The file is read instead of throwing SecurityException.",
+            "suggested_fix": "Normalize both baseDir and the resolved target, then reject any target that does not startsWith(normalizedBase) before Files.readString.",
+            "status": "verified",
+            "verification_kind": "security_test",
+            "verification_test_fqcn": "com.example.security.FileDownloadServiceReviewPocTest",
+            "verification_test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\n\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass FileDownloadServiceReviewPocTest {\n\n    @TempDir\n    Path tempDir;\n\n    @Test\n    void blocksAbsolutePathOutsideBaseDir() throws Exception {\n        Path publicDir = tempDir.resolve(\"public\");\n        Files.createDirectories(publicDir);\n        Path secret = tempDir.resolve(\"secret.txt\");\n        Files.writeString(secret, \"TOP-SECRET\");\n        FileDownloadService service = new FileDownloadService(publicDir);\n\n        assertThatThrownBy(() -> service.readFile(secret.toAbsolutePath().toString()))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+            "verification_cwe": "CWE-22",
+            "verification_rule_id": "",
+            "verdict_reason": "Reproduction test failed on candidate patch: blocksAbsolutePathOutsideBaseDir: Expecting code to raise a throwable."
+          },
+          {
+            "round": 2,
+            "finding_id": "path-abs-1",
+            "source_agent": "security_semantic",
+            "file_path": "src/main/java/com/example/security/FileDownloadService.java",
+            "line": 19,
+            "summary": "Candidate blocks only names containing '..' and still allows absolute paths outside baseDir",
+            "severity": "high",
+            "evidence": "Path.resolve(absolutePath) returns the absolute path unchanged; normalize() does not confine it under normalizedBase, and the candidate never calls startsWith.",
+            "reproduction": "Call readFile with the absolute path of a file outside baseDir (for example a sibling secret.txt). The file is read instead of throwing SecurityException.",
+            "suggested_fix": "Normalize both baseDir and the resolved target, then reject any target that does not startsWith(normalizedBase) before Files.readString.",
+            "status": "rejected",
+            "verification_kind": "security_test",
+            "verification_test_fqcn": "com.example.security.FileDownloadServiceReviewPocTest",
+            "verification_test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\n\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass FileDownloadServiceReviewPocTest {\n\n    @TempDir\n    Path tempDir;\n\n    @Test\n    void blocksAbsolutePathOutsideBaseDir() throws Exception {\n        Path publicDir = tempDir.resolve(\"public\");\n        Files.createDirectories(publicDir);\n        Path secret = tempDir.resolve(\"secret.txt\");\n        Files.writeString(secret, \"TOP-SECRET\");\n        FileDownloadService service = new FileDownloadService(publicDir);\n\n        assertThatThrownBy(() -> service.readFile(secret.toAbsolutePath().toString()))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+            "verification_cwe": "CWE-22",
+            "verification_rule_id": "",
+            "verdict_reason": "Reproduction test passed on the candidate patch; issue not reproduced."
+          }
+        ],
+        "needs_human": false,
+        "prompt_tokens": 2545,
+        "completion_tokens": 332,
+        "cost_usd": 0.000581,
+        "trace_stages": [
+          "review_verification",
+          "passed"
+        ]
+      },
+      {
+        "sample_id": "SSRF-01",
+        "cwe": "CWE-918",
+        "expected_action": "patch_applied",
+        "actual_action": "patch_applied",
+        "four_gate_passed": true,
+        "pass_at_1": false,
+        "hidden_test_fqcn": "com.example.security.UrlFetchServiceReviewPocTest",
+        "hidden_test_passed": true,
+        "hidden_test_failures": [],
+        "verified_repair": true,
+        "attempts_used": 2,
+        "final_stage": "passed",
+        "diff_lines": 28,
+        "review_rounds": 2,
+        "review_verified_count": 1,
+        "review_advisory_count": 0,
+        "review_rejected_count": 1,
+        "review_findings": [
+          {
+            "round": 1,
+            "finding_id": "ssrf-ipv6-1",
+            "source_agent": "adversarial_poc",
+            "file_path": "src/main/java/com/example/security/UrlFetchService.java",
+            "line": 20,
+            "summary": "Blocklist compares resolved IP strings against IPv4 literals only, so IPv6 loopback [::1] bypasses the guard",
+            "severity": "high",
+            "evidence": "InetAddress.getByName(\"[::1]\").getHostAddress() returns \"0:0:0:0:0:0:0:1\", which is absent from BLOCKED_IP_LITERALS; the URI is returned.",
+            "reproduction": "Call validateTarget(\"http://[::1]:8080/admin\"); no SecurityException is thrown even though the target is loopback.",
+            "suggested_fix": "Resolve the host with InetAddress.getByName and reject isLoopbackAddress, isSiteLocalAddress, isLinkLocalAddress and isAnyLocalAddress instead of string blocklisting.",
+            "status": "verified",
+            "verification_kind": "security_test",
+            "verification_test_fqcn": "com.example.security.UrlFetchServiceReviewPocTest",
+            "verification_test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass UrlFetchServiceReviewPocTest {\n\n    @Test\n    void blocksIpv6LoopbackLiteral() {\n        UrlFetchService service = new UrlFetchService();\n\n        assertThatThrownBy(() -> service.validateTarget(\"http://[::1]:8080/admin\"))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+            "verification_cwe": "CWE-918",
+            "verification_rule_id": "",
+            "verdict_reason": "Reproduction test failed on candidate patch: blocksIpv6LoopbackLiteral: Expecting code to raise a throwable."
+          },
+          {
+            "round": 2,
+            "finding_id": "ssrf-ipv6-1",
+            "source_agent": "adversarial_poc",
+            "file_path": "src/main/java/com/example/security/UrlFetchService.java",
+            "line": 20,
+            "summary": "Blocklist compares resolved IP strings against IPv4 literals only, so IPv6 loopback [::1] bypasses the guard",
+            "severity": "high",
+            "evidence": "InetAddress.getByName(\"[::1]\").getHostAddress() returns \"0:0:0:0:0:0:0:1\", which is absent from BLOCKED_IP_LITERALS; the URI is returned.",
+            "reproduction": "Call validateTarget(\"http://[::1]:8080/admin\"); no SecurityException is thrown even though the target is loopback.",
+            "suggested_fix": "Resolve the host with InetAddress.getByName and reject isLoopbackAddress, isSiteLocalAddress, isLinkLocalAddress and isAnyLocalAddress instead of string blocklisting.",
+            "status": "rejected",
+            "verification_kind": "security_test",
+            "verification_test_fqcn": "com.example.security.UrlFetchServiceReviewPocTest",
+            "verification_test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass UrlFetchServiceReviewPocTest {\n\n    @Test\n    void blocksIpv6LoopbackLiteral() {\n        UrlFetchService service = new UrlFetchService();\n\n        assertThatThrownBy(() -> service.validateTarget(\"http://[::1]:8080/admin\"))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+            "verification_cwe": "CWE-918",
+            "verification_rule_id": "",
+            "verdict_reason": "Reproduction test passed on the candidate patch; issue not reproduced."
+          }
+        ],
+        "needs_human": false,
+        "prompt_tokens": 2472,
+        "completion_tokens": 608,
+        "cost_usd": 0.000735,
+        "trace_stages": [
+          "review_verification",
+          "passed"
+        ]
+      }
+    ]
+  },
+  "comparison": {
+    "four_gate_pass_delta": 0,
+    "hidden_test_pass_delta": 2,
+    "verified_repair_delta": 2,
+    "extra_tokens": 3459
+  }
+}

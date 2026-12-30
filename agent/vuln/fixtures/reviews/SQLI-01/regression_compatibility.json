@@ -1,0 +1,16 @@
+{
+  "findings": [
+    {
+      "finding_id": "sql-style-1",
+      "line": 15,
+      "summary": "Consider a more descriptive variable name for the prepared statement",
+      "severity": "low",
+      "evidence": "Naming preference only; no behavioral or security impact.",
+      "reproduction": "None; style observation without an executable reproduction.",
+      "suggested_fix": "Rename the local variable.",
+      "verification": {
+        "kind": "none"
+      }
+    }
+  ]
+}

@@ -44,6 +44,11 @@ def write_dashboard(
                 "adoption": result.adoption,
                 "diffLines": result.diff_lines,
                 "durationMs": result.total_duration_ms,
+                "reviewRounds": result.review_rounds,
+                "reviewVerified": result.review_verified_count,
+                "reviewAdvisory": result.review_advisory_count,
+                "reviewRejected": result.review_rejected_count,
+                "needsHuman": result.needs_human,
             }
         )
 
@@ -236,7 +241,7 @@ TEMPLATE = """<!DOCTYPE html>
     <table>
       <thead>
         <tr>
-          <th>样本</th><th>CWE</th><th>等级</th><th>类型</th><th>Pass@1</th><th>Pass@K</th><th>轮次</th><th>最终阶段</th><th>业务回归</th><th>PoC</th><th>复扫</th><th>采纳</th>
+          <th>样本</th><th>CWE</th><th>等级</th><th>类型</th><th>Pass@1</th><th>Pass@K</th><th>轮次</th><th>最终阶段</th><th>业务回归</th><th>PoC</th><th>复扫</th><th>审查</th><th>采纳</th>
         </tr>
       </thead>
       <tbody id="tableBody"></tbody>
@@ -264,8 +269,11 @@ function renderHeader() {
   document.getElementById('heroValue').innerHTML = `${s.repair_pass_within_k_rate_pct}<span>%</span>`;
   document.getElementById('heroNote').textContent =
     `${s.repair_pass_within_k_count}/${s.positive_samples} 个漏洞样本通过编译、业务回归、SAST 复扫与 PoC 四重门禁`;
+  const reviewNote = s.review_rounds_total
+    ? ` · 多 Agent 审查 ${s.review_rounds_total} 轮（verified ${s.review_verified_count} / advisory ${s.review_advisory_count} / rejected ${s.review_rejected_count}）`
+    : '';
   document.getElementById('footer').textContent =
-    `Generated at ${DATA.generatedAt} · Repair Pass@1 ${s.repair_pass_at_1_rate_pct}% · 误报识别 ${s.false_positive_identification_rate_pct}% · 破坏性修复率 ${s.destructive_fix_rate_pct}% · 采纳率 ${s.adoption_rate_pct}%`;
+    `Generated at ${DATA.generatedAt} · Repair Pass@1 ${s.repair_pass_at_1_rate_pct}% · 误报识别 ${s.false_positive_identification_rate_pct}% · 破坏性修复率 ${s.destructive_fix_rate_pct}% · 采纳率 ${s.adoption_rate_pct}%${reviewNote}`;
 }
 
 function renderKpis() {
@@ -409,6 +417,7 @@ function stageLabel(stage) {
     business_regression: '业务回归失败',
     rescan: '复扫未清零',
     poc_verification: 'PoC 未通过',
+    review_verification: '审查复核未通过/需人工',
     llm_error: '模型调用异常'
   };
   return labels[stage] || stage;
@@ -432,6 +441,16 @@ function renderTable() {
     for (const value of [s.business, s.poc, s.rescan]) {
       const td = document.createElement('td'); td.appendChild(badge(value, value === 'pass' ? '通过' : '失败')); tr.appendChild(td);
     }
+    const reviewTd = document.createElement('td');
+    if (s.reviewRounds > 0) {
+      reviewTd.className = 'num';
+      reviewTd.textContent = `${s.reviewRounds}轮 · 核实${s.reviewVerified}`;
+      if (s.needsHuman) reviewTd.textContent += ' · 需人工';
+    } else {
+      reviewTd.className = 'muted';
+      reviewTd.textContent = '—';
+    }
+    tr.appendChild(reviewTd);
     const adoptTd = document.createElement('td'); adoptTd.appendChild(badge(s.adoption ? 'pass' : 'fail', '采纳', '未采纳')); tr.appendChild(adoptTd);
     body.appendChild(tr);
   }

@@ -6,17 +6,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent.adapters.base import PocProfile
+from agent.adapters.java_maven import JAVA_POC_PROFILE, JAVA_POC_SYSTEM_PROMPT
 from agent.llm_client import LLMClient, extract_java_code
 from agent.maven_sandbox import MavenSandbox
 from agent.models import CompileErrorDetail
 from agent.vuln.models import VulnAlert, VulnSample
 from agent.vuln.rule_templates import RuleTemplate, format_template_for_prompt
 
-POC_SYSTEM_PROMPT = """You are a senior Java security engineer who writes executable proof-of-concept tests.
-Return ONLY one complete JUnit 5 test source file inside a single ```java ... ``` block.
-The test must demonstrate a real attack against the vulnerable code and assert the secure behavior.
-Do not return explanations, markdown outside the code block, or NO_ACTION_NEEDED.
-"""
+POC_SYSTEM_PROMPT = JAVA_POC_SYSTEM_PROMPT
 
 
 @dataclass
@@ -39,11 +37,13 @@ class PocGenerator:
         sandbox: MavenSandbox,
         llm_client: LLMClient,
         max_attempts: int = 2,
+        poc_profile: PocProfile | None = None,
     ) -> None:
         self.project_dir = project_dir
         self.sandbox = sandbox
         self.llm = llm_client
         self.max_attempts = max_attempts
+        self.poc_profile = poc_profile or JAVA_POC_PROFILE
 
     def generate(
         self,
@@ -57,16 +57,7 @@ class PocGenerator:
         package = self._package_of(sample.fqcn)
         class_name = self._class_name_for(sample.sample_id)
         test_fqcn = f"{package}.{class_name}" if package else class_name
-        test_path = (
-            self.project_dir
-            / "src"
-            / "test"
-            / "java"
-            / Path(*package.split("."))
-            / f"{class_name}.java"
-            if package
-            else self.project_dir / "src" / "test" / "java" / f"{class_name}.java"
-        )
+        test_path = self.poc_profile.test_source_path(self.project_dir, test_fqcn)
         test_path.parent.mkdir(parents=True, exist_ok=True)
         feedback = ""
 
@@ -83,7 +74,7 @@ class PocGenerator:
             )
             try:
                 response = self.llm.generate(
-                    system_prompt=POC_SYSTEM_PROMPT,
+                    system_prompt=self.poc_profile.system_prompt,
                     user_prompt=prompt,
                     attempt=attempt,
                     target_class=class_name,
@@ -106,7 +97,7 @@ class PocGenerator:
             passed_on_vulnerable, failures, _, raw = self.sandbox.run_test_class(
                 test_fqcn,
                 sample.fqcn,
-                extra_args=["-Dsurefire.excluded.groups=none"],
+                extra_args=list(self.poc_profile.extra_args),
             )
             if passed_on_vulnerable:
                 feedback = (
@@ -169,9 +160,10 @@ class PocGenerator:
         class_name: str,
         previous_feedback: str,
     ) -> str:
+        profile = self.poc_profile
         parts = [
             "## Task",
-            "Generate an executable JUnit 5 proof-of-concept (PoC) test for the following vulnerability.",
+            f"Generate an executable {profile.framework} proof-of-concept (PoC) test for the following vulnerability.",
             "",
             "## Vulnerability",
             f"- Sample ID: `{sample.sample_id}`",
@@ -183,8 +175,8 @@ class PocGenerator:
             f"- Alert message: {alert.message}",
             f"- Root cause: {alert.root_cause or '(derive it from the source)'}",
             "",
-            "## Vulnerable Java Source",
-            "```java",
+            f"## Vulnerable {profile.language_label} Source",
+            f"```{profile.code_fence}",
             source_code.strip(),
             "```",
             "",
@@ -196,7 +188,7 @@ class PocGenerator:
                 [
                     "",
                     "## Existing Business Regression Test (reference only; do not modify it)",
-                    "```java",
+                    f"```{profile.code_fence}",
                     business_test_code.strip(),
                     "```",
                 ]
@@ -209,20 +201,5 @@ class PocGenerator:
                     previous_feedback,
                 ]
             )
-        parts.extend(
-            [
-                "",
-                "## Required Test Contract",
-                f"- Package: `{package or '(default package)'}`",
-                f"- Test class name: `{class_name}`",
-                '- Annotate the class with `@Tag("security-poc")`.',
-                "- Instantiate the target class and its dependencies using only dependencies already present in the project.",
-                "- Perform a concrete malicious input/attack against the public API.",
-                "- Assert that the attack is blocked (for example, expect a SecurityException or assert an empty/safe result).",
-                "- The test MUST FAIL on the current vulnerable baseline because the attack succeeds.",
-                "- After a correct repair, the same test MUST PASS.",
-                "- Do not modify production source or the business regression test.",
-                "- Return the complete Java test file in one ```java block.",
-            ]
-        )
+        parts.extend(profile.contract_lines(package, class_name))
         return "\n".join(parts)

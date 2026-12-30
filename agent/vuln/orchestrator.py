@@ -6,11 +6,20 @@ import difflib
 import shutil
 import time
 from pathlib import Path
+from typing import Any
 
+from agent.adapters import JavaMavenAdapter, LanguageAdapter
 from agent.config import AgentConfig
 from agent.llm_client import LLMClient, OpenAICompatibleClient
-from agent.maven_sandbox import MavenSandbox
 from agent.models import CompileErrorDetail, TestFailureDetail
+from agent.multi_agent import (
+    FindingVerifier,
+    ReviewPanel,
+    ReviewRequest,
+    build_fixture_review_panel,
+    build_llm_review_panel,
+    build_review_fix_prompt,
+)
 from agent.orchestrator import _compute_cost_usd
 from agent.vuln.alert_parser import DEFAULT_DATASET_PATH, load_samples
 from agent.vuln.mock_client import MockVulnLLMClient
@@ -26,11 +35,9 @@ from agent.vuln.patch_guard import check_patch
 from agent.vuln.poc_generator import PocGenerationResult, PocGenerator
 from agent.vuln.prompts import VULN_SYSTEM_PROMPT, build_initial_prompt, build_repair_prompt
 from agent.vuln.rule_templates import DEFAULT_TEMPLATES_PATH, load_templates, retrieve_template
-from agent.vuln.security_scanner import SecurityScanner
-from agent.vuln.semgrep_scanner import SemgrepScanner
+from agent.vuln.state import GateResult, RepairState, ReviewFinding
 
 DEFAULT_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "baseline"
-POC_SUREFIRE_ARGS = ["-Dsurefire.excluded.groups=none"]
 
 
 def _format_compile_feedback(errors: list[CompileErrorDetail], raw_output: str) -> str:
@@ -71,6 +78,27 @@ def _count_diff_lines(original: str, patched: str) -> int:
     )
 
 
+def _build_unified_diff(original: str, patched: str, file_path: str) -> str:
+    return "\n".join(
+        difflib.unified_diff(
+            original.splitlines(),
+            patched.splitlines(),
+            fromfile=f"a/{file_path}",
+            tofile=f"b/{file_path}",
+            lineterm="",
+        )
+    )
+
+
+def _tail(raw_output: str, limit: int = 800) -> str:
+    text = raw_output or ""
+    return text[-limit:]
+
+
+def _review_record(finding: ReviewFinding, round_no: int) -> dict[str, Any]:
+    return {"round": round_no, **finding.to_dict()}
+
+
 class VulnRepairOrchestrator:
     """驱动单个样本的漏洞修复闭环，并在失败时保证源码回滚到漏洞基线。"""
 
@@ -87,13 +115,21 @@ class VulnRepairOrchestrator:
         rescan_engine: str = "builtin",
         semgrep_config: Path | None = None,
         generate_poc: bool = False,
+        multi_agent: bool = False,
+        review_fixtures_dir: Path | None = None,
+        mock_fixtures_dir: Path | None = None,
+        review_panel: ReviewPanel | None = None,
+        adapter: LanguageAdapter | None = None,
     ) -> None:
         self.config = config
         self.project_dir = config.project_dir
-        self.sandbox = MavenSandbox(
+        self.adapter: LanguageAdapter = adapter or JavaMavenAdapter(
             project_dir=config.project_dir,
             timeout_seconds=config.maven_timeout_seconds,
+            rescan_engine=rescan_engine,
+            semgrep_config=semgrep_config,
         )
+        self.sandbox = self.adapter.sandbox()
         self.dataset_path = dataset_path or DEFAULT_DATASET_PATH
         self.templates_path = templates_path or DEFAULT_TEMPLATES_PATH
         self.baseline_dir = baseline_dir or DEFAULT_BASELINE_DIR
@@ -101,19 +137,23 @@ class VulnRepairOrchestrator:
         self.diff_line_threshold = diff_line_threshold
         self.use_templates = use_templates
         self.templates = load_templates(self.templates_path)
-        self.scanner = SecurityScanner()
         self.rescan_engine = rescan_engine
-        self.semgrep_scanner = (
-            SemgrepScanner(project_dir=self.project_dir, config_path=semgrep_config)
-            if rescan_engine == "semgrep"
-            else None
-        )
         if llm_client is not None:
             self.llm = llm_client
         elif config.use_mock:
-            self.llm = MockVulnLLMClient()
+            self.llm = MockVulnLLMClient(fixtures_dir=mock_fixtures_dir)
         else:
             self.llm = OpenAICompatibleClient(config)
+        self.multi_agent = multi_agent
+        if review_panel is not None:
+            self.review_panel: ReviewPanel | None = review_panel
+        elif multi_agent and config.use_mock:
+            self.review_panel = build_fixture_review_panel(fixtures_dir=review_fixtures_dir)
+        elif multi_agent:
+            self.review_panel = build_llm_review_panel(self.llm)
+        else:
+            self.review_panel = None
+        self.finding_verifier = FindingVerifier(self.adapter) if multi_agent else None
         self.generate_poc = generate_poc
         self.poc_generator = (
             PocGenerator(
@@ -121,6 +161,7 @@ class VulnRepairOrchestrator:
                 sandbox=self.sandbox,
                 llm_client=self.llm,
                 max_attempts=max(1, min(config.max_retries, 3)),
+                poc_profile=self.adapter.poc_profile,
             )
             if generate_poc
             else None
@@ -156,7 +197,7 @@ class VulnRepairOrchestrator:
 
     def _read_test_source(self, fqcn: str) -> str:
         """读取验收测试源码，作为 Prompt 中不可修改的契约上下文。"""
-        test_path = self.project_dir / "src" / "test" / "java" / Path(*fqcn.split(".")).with_suffix(".java")
+        test_path = self.adapter.test_source_path(fqcn)
         if test_path.exists():
             return test_path.read_text(encoding="utf-8", errors="replace")
         return ""
@@ -205,6 +246,14 @@ class VulnRepairOrchestrator:
         rescan_cleared: bool | None = None
         destructive = False
         final_diff_lines = 0
+        state = RepairState(budget_left=self.config.max_retries)
+        needs_human = False
+        review_rounds = 0
+        all_review_findings: list[dict[str, Any]] = []
+        review_agent_errors: list[str] = []
+        total_verified = 0
+        total_advisory = 0
+        total_rejected = 0
 
         for attempt in range(1, self.config.max_retries + 1):
             t0 = time.perf_counter()
@@ -353,7 +402,16 @@ class VulnRepairOrchestrator:
 
             source_path.write_text(candidate_code + "\n", encoding="utf-8")
 
-            compiled, compile_errors, compile_raw = self.sandbox.test_compile()
+            compiled, compile_errors, compile_raw = self.adapter.compile_or_syntax_check()
+            state.record_gate(
+                GateResult(
+                    gate="compile",
+                    passed=compiled,
+                    summary="mvn test-compile passed" if compiled else "mvn test-compile failed",
+                    compile_errors=compile_errors,
+                    raw_output_tail=_tail(compile_raw),
+                )
+            )
             if not compiled:
                 feedback = _format_compile_feedback(compile_errors, compile_raw)
                 traces.append(
@@ -387,8 +445,17 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
-            business_ok, business_failures, _, business_raw = self.sandbox.run_test_class(
+            business_ok, business_failures, _, business_raw = self.adapter.run_tests(
                 sample.business_test, sample.fqcn
+            )
+            state.record_gate(
+                GateResult(
+                    gate="business_regression",
+                    passed=business_ok,
+                    summary="business regression tests passed" if business_ok else "business regression tests failed",
+                    test_failures=business_failures,
+                    raw_output_tail=_tail(business_raw),
+                )
             )
             if not business_ok:
                 feedback = _format_test_feedback("Business regression test", business_failures, business_raw)
@@ -424,16 +491,20 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
-            rescan_results = (
-                self.semgrep_scanner.scan_file(source_path)
-                if self.semgrep_scanner is not None
-                else self.scanner.scan_source(candidate_code)
+            rescan_findings = self.adapter.run_sast(
+                source_path=source_path,
+                source_code=candidate_code,
+                cwe=sample.cwe,
+                rule_id=alert.rule_id,
             )
-            rescan_findings = [
-                finding
-                for finding in rescan_results
-                if finding.cwe == sample.cwe or finding.rule_id == alert.rule_id
-            ]
+            state.record_gate(
+                GateResult(
+                    gate="rescan",
+                    passed=not rescan_findings,
+                    summary="SAST rescan cleared" if not rescan_findings else "SAST rescan still reports findings",
+                    rescan_findings=rescan_findings,
+                )
+            )
             if rescan_findings:
                 feedback = _format_rescan_feedback(rescan_findings)
                 traces.append(
@@ -467,10 +538,18 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
-            poc_ok, poc_failures, _, poc_raw = self.sandbox.run_test_class(
+            poc_ok, poc_failures, _, poc_raw = self.adapter.run_poc(
                 security_test,
                 sample.fqcn,
-                extra_args=POC_SUREFIRE_ARGS,
+            )
+            state.record_gate(
+                GateResult(
+                    gate="poc_verification",
+                    passed=poc_ok,
+                    summary="security PoC passed" if poc_ok else "security PoC failed",
+                    test_failures=poc_failures,
+                    raw_output_tail=_tail(poc_raw),
+                )
             )
             if not poc_ok:
                 feedback = _format_test_feedback("Security PoC test", poc_failures, poc_raw)
@@ -505,6 +584,104 @@ class VulnRepairOrchestrator:
                 )
                 continue
 
+            review_prompt_tokens = 0
+            review_completion_tokens = 0
+            review_round_findings: list[dict[str, Any]] = []
+            review_round_verified: list[ReviewFinding] = []
+            review_round_advisory = 0
+            review_round_rejected = 0
+            round_agent_errors: list[str] = []
+            if self.multi_agent and self.review_panel is not None and self.finding_verifier is not None:
+                review_rounds += 1
+                state.round = review_rounds
+                state.budget_left = max(0, self.config.max_retries - attempt)
+                diff_text = _build_unified_diff(original_source, candidate_code, sample.source_file)
+                state.candidate_diff = diff_text
+                state.verified_issues = []
+                state.advisory_notes = []
+                state.rejected_findings = []
+                request = ReviewRequest(
+                    sample=sample,
+                    alert=alert,
+                    template=template,
+                    original_source=original_source,
+                    candidate_source=candidate_code,
+                    candidate_diff=diff_text,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
+                )
+                panel_output = self.review_panel.review(request)
+                review_prompt_tokens = panel_output.prompt_tokens
+                review_completion_tokens = panel_output.completion_tokens
+                for output in panel_output.outputs:
+                    if not output.parse_ok:
+                        round_agent_errors.append(f"{output.agent}: {output.error}")
+                for finding in panel_output.findings:
+                    verdict = self.finding_verifier.verify(finding, sample, candidate_code, source_path)
+                    state.record_finding(verdict)
+                    record = _review_record(verdict, review_rounds)
+                    review_round_findings.append(record)
+                    all_review_findings.append(record)
+                review_round_verified = list(state.verified_issues)
+                review_round_advisory = len(state.advisory_notes)
+                review_round_rejected = len(state.rejected_findings)
+                review_agent_errors.extend(round_agent_errors)
+                total_verified += len(review_round_verified)
+                total_advisory += review_round_advisory
+                total_rejected += review_round_rejected
+
+            attempt_prompt_tokens = llm_resp.prompt_tokens + review_prompt_tokens
+            attempt_completion_tokens = llm_resp.completion_tokens + review_completion_tokens
+            attempt_cost = round(
+                cost + _compute_cost_usd(self.config, review_prompt_tokens, review_completion_tokens),
+                6,
+            )
+
+            if review_round_verified:
+                unified_prompt = build_review_fix_prompt(
+                    sample,
+                    alert,
+                    template,
+                    original_source,
+                    candidate_code,
+                    review_round_verified,
+                    business_test_code=business_test_code,
+                    security_test_code=security_test_code,
+                )
+                feedback = "Unified review fix requested for verified issues:\n" + "\n".join(
+                    f"- [{issue.source_agent}] {issue.summary} ({issue.verdict_reason})"
+                    for issue in review_round_verified
+                )
+                exhausted = attempt >= self.config.max_retries
+                if exhausted:
+                    needs_human = True
+                traces.append(
+                    RepairAttemptTrace(
+                        attempt=attempt,
+                        stage_reached=VulnStage.REVIEW_VERIFICATION,
+                        passed=False,
+                        duration_ms=int((time.perf_counter() - t0) * 1000),
+                        action=RepairAction.PATCH_APPLIED.value,
+                        prompt_tokens=attempt_prompt_tokens,
+                        completion_tokens=attempt_completion_tokens,
+                        cost_usd=attempt_cost,
+                        feedback_sent=feedback,
+                        diff_lines=diff_lines,
+                        patch_code=candidate_code,
+                        review_verified_count=len(review_round_verified),
+                        review_advisory_count=review_round_advisory,
+                        review_rejected_count=review_round_rejected,
+                        review_findings=review_round_findings,
+                        review_agent_errors=round_agent_errors,
+                        needs_human=exhausted,
+                    )
+                )
+                final_stage = VulnStage.REVIEW_VERIFICATION
+                if exhausted:
+                    break
+                prompt = unified_prompt
+                continue
+
             traces.append(
                 RepairAttemptTrace(
                     attempt=attempt,
@@ -512,11 +689,16 @@ class VulnRepairOrchestrator:
                     passed=True,
                     duration_ms=int((time.perf_counter() - t0) * 1000),
                     action=RepairAction.PATCH_APPLIED.value,
-                    prompt_tokens=llm_resp.prompt_tokens,
-                    completion_tokens=llm_resp.completion_tokens,
-                    cost_usd=cost,
+                    prompt_tokens=attempt_prompt_tokens,
+                    completion_tokens=attempt_completion_tokens,
+                    cost_usd=attempt_cost,
                     diff_lines=diff_lines,
                     patch_code=candidate_code,
+                    review_verified_count=0,
+                    review_advisory_count=review_round_advisory,
+                    review_rejected_count=review_round_rejected,
+                    review_findings=review_round_findings,
+                    review_agent_errors=round_agent_errors,
                 )
             )
             passed = True
@@ -568,4 +750,12 @@ class VulnRepairOrchestrator:
             poc_valid_on_vulnerable=bool(poc_generation and poc_generation.valid_on_vulnerable),
             generated_poc_fqcn=poc_generation.test_fqcn if poc_generation is not None else "",
             traces=traces,
+            needs_human=needs_human,
+            review_rounds=review_rounds,
+            review_verified_count=total_verified,
+            review_advisory_count=total_advisory,
+            review_rejected_count=total_rejected,
+            review_findings=all_review_findings,
+            review_agent_errors=review_agent_errors,
+            repair_state=state.to_dict() if self.multi_agent else {},
         )

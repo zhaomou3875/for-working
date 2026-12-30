@@ -18,6 +18,7 @@ class VulnStage(str, Enum):
     BUSINESS_REGRESSION = "business_regression"
     RESCAN = "rescan"
     POC_VERIFICATION = "poc_verification"
+    REVIEW_VERIFICATION = "review_verification"
     NO_ACTION_NEEDED = "no_action_needed"
     PASSED = "passed"
     LLM_ERROR = "llm_error"
@@ -97,6 +98,12 @@ class RepairAttemptTrace:
     feedback_sent: str = ""
     diff_lines: int = 0
     patch_code: str = ""
+    review_verified_count: int = 0
+    review_advisory_count: int = 0
+    review_rejected_count: int = 0
+    review_findings: list[dict[str, Any]] = field(default_factory=list)
+    review_agent_errors: list[str] = field(default_factory=list)
+    needs_human: bool = False
 
 
 @dataclass
@@ -134,6 +141,14 @@ class VulnEvalResult:
     poc_valid_on_vulnerable: bool = False
     generated_poc_fqcn: str = ""
     traces: list[RepairAttemptTrace] = field(default_factory=list)
+    needs_human: bool = False
+    review_rounds: int = 0
+    review_verified_count: int = 0
+    review_advisory_count: int = 0
+    review_rejected_count: int = 0
+    review_findings: list[dict[str, Any]] = field(default_factory=list)
+    review_agent_errors: list[str] = field(default_factory=list)
+    repair_state: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

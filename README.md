@@ -10,10 +10,11 @@
 - **真实 Semgrep 全量复扫**：20 样本正式评测切换到 `--rescan-engine semgrep` 后仍保持 Pass@1 `14/14`、误报 `6/6`、复扫消警率 `100%`
 - **消融实验**：关闭 CWE 模板检索后 Pass@K 从 `100%` 降至 `20%`，验证模板检索对修复质量的贡献
 - **工程化能力**：SARIF 多源接入、真实 Semgrep 复扫、自动 PoC 生成、人工采纳回填、GitHub Actions CI
+- **多 Agent 协同审查（M2）**：3 个审查 Agent 并行审查候选补丁，确定性 Verifier 只认可执行复现测试或 SAST 规则证实的问题（`verified`），再统一修复；困难样本中单 Agent 四重门禁 2/2 但隐藏 PoC 0/2，多 Agent 隐藏 PoC 2/2
 
 ![评测看板](docs/assets/dashboard.png)
 
-[官方评测报告](docs/reports/official_20samples.md) · [评测看板](docs/reports/official_20samples_dashboard.html) · [Semgrep 20 样本报告](docs/reports/official_20samples_semgrep.md) · [Semgrep 看板](docs/reports/official_20samples_semgrep_dashboard.html) · [消融实验](docs/reports/ablation_no_templates.md) · [Semgrep 7 样本记录](docs/reports/semgrep_rescan_demo.md) · [CI 报告](docs/ci/ci_report.md)
+[项目详细说明](docs/project-overview.md) · [官方评测报告](docs/reports/official_20samples.md) · [评测看板](docs/reports/official_20samples_dashboard.html) · [Semgrep 20 样本报告](docs/reports/official_20samples_semgrep.md) · [Semgrep 看板](docs/reports/official_20samples_semgrep_dashboard.html) · [消融实验](docs/reports/ablation_no_templates.md) · [Semgrep 7 样本记录](docs/reports/semgrep_rescan_demo.md) · [CI 报告](docs/ci/ci_report.md)
 
 ## 漏洞修复与复扫验证（`vuln` 模式）
 
@@ -126,6 +127,71 @@ python -m agent.cli --mode vuln --dataset agent/vuln/data/owasp_java_benchmark_v
 | `qwen3-vl:4b` 裸 Prompt（7 样本消融） | 20% | 20% | 100% | 0% | 42.86% |
 
 20 样本扩展集正式测评使用本机 Ollama 的 `qwen3-vl:4b`：14 个真漏洞全部 Pass@1，6 个误报全部识别为 `NO_ACTION_NEEDED`，复扫消警率 100%，采纳率 20/20；共 29,233 tokens、平均 11.31s/样本。同一批 20 样本再切换到真实 Semgrep 复扫引擎复跑，仍保持 Pass@1 14/14、误报 6/6、复扫消警率 100%（26,087 tokens、平均 19.73s/样本）。此前的 7 样本官方测评 Pass@1 为 80%，说明样本扩展后模板引导仍能覆盖新增的 CWE-79/78/502/611/284/327/601/209/117。消融实验显示，关闭 CWE 模板后 Pass@K 从 100% 降至 20%，模板检索对修复闭环贡献显著。报告中的美元成本为按默认单价估算，本地 Ollama 推理无实际 API 费用。官方报告：[docs/reports/official_20samples.md](docs/reports/official_20samples.md)；看板：[docs/reports/official_20samples_dashboard.html](docs/reports/official_20samples_dashboard.html)；Semgrep 正式报告：[docs/reports/official_20samples_semgrep.md](docs/reports/official_20samples_semgrep.md)。
+
+## 多 Agent 协同审查与统一修复（M2 扩展）
+
+单 Agent 的四重门禁只能证明补丁“通过已有测试与复扫”，无法发现测试集之外的绕过路径：一个看似合理的补丁可以同时通过编译、业务回归、SAST 复扫与全部现有 PoC，但隐藏攻击仍然成功。M2 在四重门禁之后增加 **并行多 Agent 审查 + 确定性 Verifier + 统一修复**，核心边界是：**审查 Agent 可以提出任何意见，但只有能被可执行测试或 SAST 规则复现的问题（`verified`）才允许触发代码修改**。
+
+```mermaid
+flowchart LR
+    F[LLM 生成/修复补丁] --> G[补丁护栏]
+    G --> H[四重确定性门禁]
+    H -->|失败| J[结构化反馈] --> F
+    H -->|全部通过| R[并行审查面板 ×3]
+    R --> V{确定性 Verifier}
+    V -->|复现测试在候选补丁上失败 / SAST 规则复现| FIX[verified: 统一修复 Prompt]
+    V -->|测试通过 / 编译失败 / 无法复现| REJ[rejected: 不阻塞]
+    V -->|无任何可执行证据| ADV[advisory: 仅记录]
+    FIX --> F
+    V -->|无 verified| ACC[接受补丁 → 报告/看板]
+```
+
+- **三个独立审查 Agent**（`agent/multi_agent/reviewers.py`）：`security_semantic`（根因是否真正消除、是否存在替代 payload）、`regression_compatibility`（签名/行为契约/边界回归）、`adversarial_poc`（以攻击者视角构造仍可利用的输入）。三者并行扇出、只读同一份候选补丁、彼此看不到对方发现，结构化 JSON 输出，允许返回 `{"findings": []}`。
+- **确定性 Verifier**（`agent/multi_agent/verifier.py`）：不调用 LLM 做裁判。审查 Agent 给出的 JUnit 5 复现测试会被写入临时测试路径，**在当前候选补丁上执行**：测试失败 → 问题真实，`verified`；测试通过 → 问题不复现，`rejected`；测试编译失败/未执行/无测试代码 → `rejected`/`advisory`。无论结果如何都会清理临时测试文件，且拒绝覆盖已有测试文件。
+- **统一修复**：只有本轮 `verified` 问题会合并进入一次统一修复 Prompt（`build_review_fix_prompt`），下一轮重新执行补丁护栏、四重门禁与审查面板；`advisory`/`rejected` 不阻塞接受补丁。预算（`max_retries`）耗尽仍有 `verified` 问题时标记 `review_verification` 与 `needs_human=True`，回滚到漏洞基线。
+- **共享状态与指标**：`RepairState` 统一记录 `round`、`candidate_diff`、`gate_results`、`verified_issues`、`advisory_notes`、`rejected_findings`、`budget_left`；报告与看板新增审查轮次、三态发现数与每个审查 Agent 的精确率（`verified / proposed`）。
+- **语言扩展接口**：M1 抽取的 `LanguageAdapter`（`detect` / `compile_or_syntax_check` / `run_tests` / `run_sast` / `run_poc` / `sandbox`）让 Verifier 与审查面板不绑定具体语言；当前提供 `JavaMavenAdapter`，后续接 Python 只需实现同一接口。
+
+### 困难样本对比：单 Agent 四门禁 vs 多 Agent 协同
+
+`agent/vuln/m2_benchmark.py` 构造了两个“看起来合理但不完整”的候选补丁，它们都能通过编译、业务回归、内置/Semgrep 复扫与现有 PoC，但分别被隐藏的绝对路径绕过测试和 IPv6 回环绕过测试攻破：
+
+| 模式 | 四重门禁通过 | 隐藏 PoC 通过 | 有效修复（门禁 + 隐藏 PoC） | 平均尝试 | 审查轮次 | 审查发现 V/A/R | Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 单 Agent | 2/2 | 0/2 | 0/2 | 1.0 | 0 | 0/0/0 | 2,498 |
+| 多 Agent | 2/2 | 2/2 | 2/2 | 2.0 | 4 | 2/0/2 | 5,957 |
+
+- `PATH-01`：候选补丁仅拦截包含 `..` 的文件名并调用 `normalize()`（能骗过现有测试与内置/Semgrep 规则），但仍允许读取 `baseDir` 之外的绝对路径；`security_semantic` 给出复现测试，Verifier 在候选上运行失败 → `verified` → 统一修复补上 `startsWith` 包含性校验。
+- `SSRF-01`：候选补丁只用 IPv4 字面量黑名单，`[::1]` 绕过；`adversarial_poc` 给出 IPv6 回环复现测试 → `verified` → 统一修复改为 `InetAddress` + `isLoopbackAddress/isSiteLocalAddress/...`。
+- 第二轮审查中，修复后的安全补丁让同一复现测试通过，Verifier 将其判为 `rejected`（不再触发修改），体现“同一发现随候选补丁变化而重新裁决”。
+- 使用 `builtin` 与真实 `semgrep` 复扫引擎分别运行，四门禁/隐藏 PoC 结果一致；7 样本标准 Mock 基准的单 Agent 指标与此前完全一致（Pass@1 1/5、Pass@K 5/5、误报 2/2、14,482 tokens、$0.002951）。
+
+```powershell
+# 困难样本：单 Agent vs 多 Agent（内置规则 / 真实 Semgrep）
+python -m agent.vuln.m2_benchmark --rescan-engine builtin --label mock
+python -m agent.vuln.m2_benchmark --rescan-engine semgrep --label mock_semgrep
+
+# 标准 7 样本基准的多 Agent Mock 演示
+python -m agent.cli --mode vuln --mock --multi-agent --run-label multi_mock
+
+# 真实模型 + 多 Agent 审查
+python -m agent.cli --mode vuln --multi-agent --dataset agent/vuln/data/owasp_java_benchmark_v2.json --rescan-engine semgrep --run-label ollama_multi
+```
+
+### 真实模型 20 样本运行记录（2026-12-30）
+
+使用本机 Ollama `qwen3-vl:4b` 与内置复扫引擎，对 20 样本扩展基准分别运行同日单 Agent 基线与多 Agent 分支：
+
+| 配置 | Pass@1 | Pass@K | 误报识别 | 审查轮次 | 审查发现 V/A/R | Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 单 Agent 基线（同日） | 13/14 | 13/14 | 6/6 | 0 | 0/0/0 | 29,697 |
+| 多 Agent 审查 | 12/14 | 13/14 | 6/6 | 13 | 0/0/0 | 94,372 |
+
+- 两次运行都在 `SECRET-01` 上连续 3 次生成编译不通过而失败（多 Agent 分支该样本未进入审查），说明这是 4B 模型生成稳定性的波动，与审查步骤无关；多 Agent 分支的 `SPEL-01` 首轮生成编译失败、第二轮通过，使 Pass@1 比单 Agent 少 1 个样本，Pass@K 仍一致（13/14）。
+- 13 个通过四重门禁的正样本共触发 13 轮审查（3 个审查 Agent × 13 = 39 次调用），4B 审查 Agent 全部返回 `{"findings": []}`，没有误触发统一修复，也没有把正确补丁改坏；代价是总 Token 从 29,697 增至 94,372（约 3.2 倍）。
+- 真实 4B 审查模型偏保守，因此“多 Agent 抓住四门禁漏掉的漏洞”的直接证据来自上面的困难样本对比（确定性 Mock 候选与审查发现 + 真实 Maven 执行 Verifier）；真实模型审查的召回率仍需更强模型验证。真实模型报告：[多 Agent](docs/reports/m2_ollama_20samples_multi.md) · [多 Agent 看板](docs/reports/m2_ollama_20samples_multi_dashboard.html) · [同日单 Agent 基线](docs/reports/m2_ollama_20samples_single_baseline.md)。
+
+对比报告：[内置规则对比](docs/reports/m2_single_vs_multi_mock.md) · [真实 Semgrep 对比](docs/reports/m2_single_vs_multi_mock_semgrep.md) · [多 Agent 困难样本看板](docs/reports/m2_hard_multi_dashboard.html)。多 Agent 评测报告与看板沿用 `reports/vuln_eval_report*.json`、`reports/dashboard*.html`，并额外包含 `review_rounds`、`review_findings`、`review_agent_errors`、`repair_state` 等字段。
 
 ## 核心能力（单测生成，`test` 模式，原生支持 Spring Boot 3）
 

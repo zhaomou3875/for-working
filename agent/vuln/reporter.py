@@ -14,6 +14,10 @@ def _pct(count: int, total: int) -> float:
     return round((count / total) * 100, 2) if total else 0.0
 
 
+def _md_cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ").strip()
+
+
 def build_summary(results: list[VulnEvalResult]) -> dict[str, object]:
     """计算面向 JD 的核心评测指标。"""
     positives = [result for result in results if not result.is_false_positive]
@@ -38,7 +42,36 @@ def build_summary(results: list[VulnEvalResult]) -> dict[str, object]:
     avg_duration = round((sum(result.total_duration_ms for result in results) / len(results)) / 1000, 2) if results else 0.0
     avg_attempts = round(sum(result.attempts_used for result in positives) / positive_count, 2) if positive_count else 0.0
 
+    review_findings = [item for result in results for item in result.review_findings]
+    reviewer_stats: dict[str, dict[str, int | float]] = {}
+    for item in review_findings:
+        agent = str(item.get("source_agent") or "unknown")
+        bucket = reviewer_stats.setdefault(
+            agent, {"proposed": 0, "verified": 0, "advisory": 0, "rejected": 0}
+        )
+        bucket["proposed"] = int(bucket["proposed"]) + 1
+        status = str(item.get("status") or "advisory")
+        if status in {"verified", "advisory", "rejected"}:
+            bucket[status] = int(bucket[status]) + 1
+    for bucket in reviewer_stats.values():
+        bucket["precision_pct"] = _pct(int(bucket["verified"]), int(bucket["proposed"]))
+    review_verified = sum(1 for item in review_findings if item.get("status") == "verified")
+    review_advisory = sum(1 for item in review_findings if item.get("status") == "advisory")
+    review_rejected = sum(1 for item in review_findings if item.get("status") == "rejected")
+    review_rounds_total = sum(result.review_rounds for result in results)
+    needs_human_count = sum(1 for result in results if result.needs_human)
+    review_parse_errors = sum(len(result.review_agent_errors) for result in results)
+
     return {
+        "needs_human_count": needs_human_count,
+        "review_rounds_total": review_rounds_total,
+        "review_total_findings": len(review_findings),
+        "review_verified_count": review_verified,
+        "review_advisory_count": review_advisory,
+        "review_rejected_count": review_rejected,
+        "review_verified_rate_pct": _pct(review_verified, len(review_findings)),
+        "review_parse_error_count": review_parse_errors,
+        "reviewer_stats": reviewer_stats,
         "total_samples": len(results),
         "positive_samples": positive_count,
         "negative_samples": negative_count,
@@ -101,24 +134,86 @@ def write_vuln_reports(
         f"- **Avg Attempts / Positive**: `{summary['avg_attempts_per_positive']}`",
         f"- **Total Tokens / Cost**: `{summary['total_tokens']}` tokens (`${summary['total_cost_usd']:.6f}`)",
         f"- **Avg Time / Sample**: `{summary['avg_duration_per_sample_s']}s`",
-        "",
-        "## Per-Sample Summary",
-        "",
-        "| Sample | CWE | Severity | Type | Pass@1 | Pass@K | Attempts | Final Stage | Business | PoC | Rescan | Destructive | Diff Lines |",
-        "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
+    has_review = bool(summary["review_rounds_total"])
+    review_findings = [item for result in results for item in result.review_findings]
+    if has_review:
+        lines.extend(
+            [
+                f"- **Multi-Agent Review Rounds**: `{summary['review_rounds_total']}`",
+                f"- **Review Findings (Verified / Advisory / Rejected)**: "
+                f"`{summary['review_verified_count']}` / `{summary['review_advisory_count']}` / `{summary['review_rejected_count']}`",
+                f"- **Needs Human Review**: `{summary['needs_human_count']}`",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Per-Sample Summary",
+            "",
+            "| Sample | CWE | Severity | Type | Pass@1 | Pass@K | Attempts | Final Stage | Business | PoC | Rescan | Destructive | Diff Lines |"
+            + (" Review Rounds | Verified Issues |" if has_review else ""),
+            "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |"
+            + (" :---: | :---: |" if has_review else ""),
+        ]
+    )
 
     for result in results:
         sample_type = "false-positive" if result.is_false_positive else "vulnerability"
         business = "N/A" if result.business_test_passed is None else ("PASS" if result.business_test_passed else "FAIL")
         poc = "N/A" if result.poc_test_passed is None else ("PASS" if result.poc_test_passed else "FAIL")
         rescan = "N/A" if result.rescan_cleared is None else ("CLEAR" if result.rescan_cleared else "FOUND")
-        lines.append(
+        row = (
             f"| `{result.sample_id}` | `{result.cwe}` | `{result.severity}` | {sample_type} | "
             f"{'PASS' if result.pass_at_1 else 'FAIL'} | {'PASS' if result.pass_within_k else 'FAIL'} | "
             f"{result.attempts_used}/{result.max_retries} | `{result.final_stage.value}` | {business} | {poc} | "
             f"{rescan} | {'YES' if result.destructive_patch else 'NO'} | {result.diff_lines} |"
         )
+        if has_review:
+            row += f" {result.review_rounds} | {result.review_verified_count} |"
+        lines.append(row)
+
+    if has_review:
+        lines.extend(
+            [
+                "",
+                "## Multi-Agent Review",
+                "",
+                f"- **Review Findings**: `{summary['review_total_findings']}` total, "
+                f"`{summary['review_verified_count']}` verified, "
+                f"`{summary['review_advisory_count']}` advisory, "
+                f"`{summary['review_rejected_count']}` rejected, "
+                f"`{summary['review_parse_error_count']}` agent error(s)",
+                f"- **Needs Human Review**: `{summary['needs_human_count']}` sample(s) exhausted the repair budget with verified issues",
+                "",
+                "### Reviewer Precision",
+                "",
+                "| Reviewer | Proposed | Verified | Advisory | Rejected | Precision |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: |",
+            ]
+        )
+        for agent, bucket in sorted(summary["reviewer_stats"].items()):
+            lines.append(
+                f"| `{agent}` | {bucket['proposed']} | {bucket['verified']} | {bucket['advisory']} | "
+                f"{bucket['rejected']} | {bucket['precision_pct']}% |"
+            )
+        if review_findings:
+            lines.extend(
+                [
+                    "",
+                    "### Review Findings",
+                    "",
+                    "| Sample | Round | Reviewer | Status | Kind | Summary | Verdict |",
+                    "| :--- | :---: | :--- | :---: | :--- | :--- | :--- |",
+                ]
+            )
+            for result in results:
+                for item in result.review_findings:
+                    lines.append(
+                        f"| `{result.sample_id}` | {item.get('round', 0)} | `{item.get('source_agent', '')}` | "
+                        f"`{item.get('status', '')}` | `{item.get('verification_kind', '')}` | "
+                        f"{_md_cell(str(item.get('summary', '')))} | {_md_cell(str(item.get('verdict_reason', '')))} |"
+                    )
 
     lines.extend(["", "## Repair Traces", ""])
     for result in results:
@@ -147,6 +242,16 @@ def write_vuln_reports(
                 lines.append(f"  - Rescan Finding (L{finding.line}): {finding.message}")
             for failure in trace.poc_failures:
                 lines.append(f"  - PoC Failure (`{failure.test_method}`): {failure.message}")
+            for error in trace.review_agent_errors:
+                lines.append(f"  - Review Agent Error: {error}")
+            if trace.needs_human:
+                lines.append("  - Needs Human Review: repair budget exhausted with verified review issues")
+            for issue in trace.review_findings:
+                reason = str(issue.get("verdict_reason", "")).replace("\n", " ")
+                lines.append(
+                    f"  - Review [{issue.get('status', '')}] `{issue.get('source_agent', '')}`: "
+                    f"{issue.get('summary', '')} — {reason}"
+                )
         lines.append("")
 
     md_path.write_text("\n".join(lines), encoding="utf-8")
@@ -179,6 +284,21 @@ def print_vuln_summary(
         f"Adoption Rate: {summary['adoption_rate_pct']}% "
         f"(manual {summary['manual_adoption_count']}/{summary['manual_reviewed_count']})"
     )
+    if summary["review_rounds_total"]:
+        print(
+            f"Multi-Agent Review: rounds={summary['review_rounds_total']}, "
+            f"findings={summary['review_total_findings']} "
+            f"(verified={summary['review_verified_count']}, "
+            f"advisory={summary['review_advisory_count']}, "
+            f"rejected={summary['review_rejected_count']}), "
+            f"needs_human={summary['needs_human_count']}"
+        )
+        for agent, bucket in sorted(summary["reviewer_stats"].items()):
+            print(
+                f"  - reviewer `{agent}`: proposed={bucket['proposed']}, "
+                f"verified={bucket['verified']}, rejected={bucket['rejected']}, "
+                f"precision={bucket['precision_pct']}%"
+            )
     for result in results:
         print(
             f"  - {result.sample_id} [{result.cwe}/{result.severity}]: stage={result.final_stage.value}, "

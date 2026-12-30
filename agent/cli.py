@@ -126,6 +126,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Vulnerability mode only: JSON file with human adoption decisions",
     )
     parser.add_argument(
+        "--multi-agent",
+        action="store_true",
+        help="Vulnerability mode only: enable parallel review agents and deterministic finding verification after the four gates",
+    )
+    parser.add_argument(
+        "--review-fixtures",
+        type=Path,
+        default=None,
+        help="Vulnerability mode only: directory with offline reviewer finding fixtures (used with --mock --multi-agent)",
+    )
+    parser.add_argument(
+        "--mock-fixtures",
+        type=Path,
+        default=None,
+        help="Vulnerability mode only: override the candidate patch fixture directory for --mock",
+    )
+    parser.add_argument(
         "--sast-report",
         type=Path,
         default=None,

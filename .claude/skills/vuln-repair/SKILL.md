@@ -18,6 +18,8 @@ A repair is accepted only when **all four deterministic gates pass**:
 
 A patch that only silences the scanner is a failure. Never delete public methods, return fake constants, or weaken tests to make a gate pass.
 
+With `--multi-agent`, three parallel review agents inspect a patch that passed the four gates, and a deterministic `FindingVerifier` runs their reproduction tests against the candidate patch. Only `verified` findings (a failing test or a reproduced SAST rule) trigger a unified fix; `advisory`/`rejected` findings are recorded but never block acceptance. Run the hard-case comparison with `python -m agent.vuln.m2_benchmark --rescan-engine builtin --label mock`.
+
 ## Run the built-in benchmark
 
 Offline demo (no API key required):

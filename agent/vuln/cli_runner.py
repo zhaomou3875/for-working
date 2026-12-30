@@ -52,6 +52,9 @@ def run_vuln_mode(args: argparse.Namespace) -> int:
             rescan_engine=getattr(args, "rescan_engine", "builtin"),
             semgrep_config=Path(args.semgrep_config).resolve() if getattr(args, "semgrep_config", None) else None,
             generate_poc=getattr(args, "generate_poc", False),
+            multi_agent=getattr(args, "multi_agent", False),
+            review_fixtures_dir=Path(args.review_fixtures).resolve() if getattr(args, "review_fixtures", None) else None,
+            mock_fixtures_dir=Path(args.mock_fixtures).resolve() if getattr(args, "mock_fixtures", None) else None,
         )
     except SemgrepUnavailableError as exc:
         print(f"ERROR: {exc}")

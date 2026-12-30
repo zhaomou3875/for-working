@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "finding_id": "ssrf-ipv6-1",
+      "file_path": "src/main/java/com/example/security/UrlFetchService.java",
+      "line": 20,
+      "summary": "Blocklist compares resolved IP strings against IPv4 literals only, so IPv6 loopback [::1] bypasses the guard",
+      "severity": "high",
+      "evidence": "InetAddress.getByName(\"[::1]\").getHostAddress() returns \"0:0:0:0:0:0:0:1\", which is absent from BLOCKED_IP_LITERALS; the URI is returned.",
+      "reproduction": "Call validateTarget(\"http://[::1]:8080/admin\"); no SecurityException is thrown even though the target is loopback.",
+      "suggested_fix": "Resolve the host with InetAddress.getByName and reject isLoopbackAddress, isSiteLocalAddress, isLinkLocalAddress and isAnyLocalAddress instead of string blocklisting.",
+      "verification": {
+        "kind": "security_test",
+        "test_fqcn": "com.example.security.UrlFetchServiceReviewPocTest",
+        "test_code": "package com.example.security;\n\nimport org.junit.jupiter.api.Tag;\nimport org.junit.jupiter.api.Test;\n\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n@Tag(\"security-poc\")\nclass UrlFetchServiceReviewPocTest {\n\n    @Test\n    void blocksIpv6LoopbackLiteral() {\n        UrlFetchService service = new UrlFetchService();\n\n        assertThatThrownBy(() -> service.validateTarget(\"http://[::1]:8080/admin\"))\n                .isInstanceOf(SecurityException.class);\n    }\n}\n",
+        "cwe": "CWE-918"
+      }
+    }
+  ]
+}

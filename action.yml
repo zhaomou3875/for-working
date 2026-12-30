@@ -46,6 +46,10 @@ inputs:
     description: Generate and validate a JUnit 5 PoC with the LLM before repair when true
     required: false
     default: "false"
+  multi-agent:
+    description: Enable parallel review agents and deterministic finding verification after the four gates
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -100,5 +104,8 @@ runs:
         fi
         if [[ "${{ inputs['generate-poc'] }}" == "true" ]]; then
           args+=(--generate-poc)
+        fi
+        if [[ "${{ inputs['multi-agent'] }}" == "true" ]]; then
+          args+=(--multi-agent)
         fi
         python -m agent.cli "${args[@]}"
